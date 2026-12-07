@@ -1,6 +1,8 @@
 //! `one`: a terminal coding agent with one tool (bash) and a transcript the model owns.
 
+mod demo;
 mod headless;
+mod host;
 
 use clap::{Parser, Subcommand};
 use one_core::config::{Config, Paths};
@@ -34,6 +36,9 @@ struct Cli {
     /// Stop after this many model calls per message.
     #[arg(long)]
     max_turns: Option<u64>,
+    /// Use a scripted model (try the UI without a provider).
+    #[arg(long, hide = true)]
+    demo: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -85,13 +90,17 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         resumed.as_ref().filter(|s| cli.provider.is_none() || cli.provider.as_deref() == Some(&s.meta.provider)).map(|s| s.meta.model.clone())
     });
 
-    let catalog = models::load().await;
-    let provider = one_providers::build(
-        &cfg,
-        BuildOptions { provider: provider_flag.as_deref(), model: model_flag.as_deref() },
-        &catalog,
-    )
-    .await?;
+    let catalog = std::sync::Arc::new(if cli.demo { models::Catalog::default() } else { models::load().await });
+    let provider: std::sync::Arc<dyn one_core::Provider> = if cli.demo {
+        std::sync::Arc::new(demo::DemoProvider::new())
+    } else {
+        one_providers::build(
+            &cfg,
+            BuildOptions { provider: provider_flag.as_deref(), model: model_flag.as_deref() },
+            &catalog,
+        )
+        .await?
+    };
     let info = provider.info();
     let session = match resumed {
         Some(s) => s,
@@ -105,6 +114,13 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         prompt_override: Config::prompt_override(),
         ..Default::default()
     };
+    let host = host::CliHost {
+        cfg: cfg.clone(),
+        catalog: catalog.clone(),
+        cwd: cwd.clone(),
+        max_turns: cli.max_turns,
+        default: (info.provider.clone(), info.model.clone()),
+    };
     let handle = Engine::spawn(engine_cfg, provider, session)?;
 
     match cli.prompt {
@@ -116,7 +132,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        None => one_tui::run(handle).await,
+        None => one_tui::run(handle, std::sync::Arc::new(host)).await,
     }
 }
 

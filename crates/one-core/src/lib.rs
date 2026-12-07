@@ -4,6 +4,7 @@ pub mod bash;
 pub mod config;
 pub mod engine;
 pub mod events;
+pub mod export;
 pub mod meter;
 pub mod mock;
 pub mod prompt;

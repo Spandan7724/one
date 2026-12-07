@@ -145,25 +145,26 @@ fn is_fresh(path: &Path) -> bool {
         .is_some_and(|age| age < MAX_AGE)
 }
 
-/// Load the catalog: fresh cache, else fetch (and cache), else stale cache, else empty.
+/// Load the catalog without making startup wait on the network: any cache is used immediately
+/// (a stale one is refreshed in the background for next time); with no cache, fetch briefly.
 pub async fn load() -> Catalog {
     let path = cache_path();
-    if is_fresh(&path)
-        && let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| Catalog::parse(&t).ok())
-    {
+    if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| Catalog::parse(&t).ok()) {
+        if !is_fresh(&path) {
+            tokio::spawn(async move {
+                let _ = refresh(&path, Duration::from_secs(30)).await;
+            });
+        }
         return c;
     }
-    if let Ok(c) = refresh(&path).await {
-        return c;
-    }
-    std::fs::read_to_string(&path).ok().and_then(|t| Catalog::parse(&t).ok()).unwrap_or_default()
+    refresh(&path, Duration::from_secs(4)).await.unwrap_or_default()
 }
 
 /// Fetch models.dev now and write the cache.
-pub async fn refresh(path: &Path) -> anyhow::Result<Catalog> {
+pub async fn refresh(path: &Path, timeout: Duration) -> anyhow::Result<Catalog> {
     let text = crate::common::http_client()
         .get(MODELS_DEV_URL)
-        .timeout(Duration::from_secs(8))
+        .timeout(timeout)
         .send()
         .await?
         .error_for_status()?

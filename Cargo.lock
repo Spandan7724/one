@@ -1844,8 +1844,10 @@ name = "one-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "clap",
+ "futures",
  "one-auth",
  "one-core",
  "one-providers",
