@@ -150,9 +150,11 @@ impl Host for CliHost {
                             one_providers::openai::list_plan_models(&spec.base_url, &token).await
                         {
                             for m in list {
-                                let ctx = catalog
-                                    .find(&spec.catalog_id, &m.slug)
-                                    .and_then(|e| e.context_window());
+                                let ctx = m.context_window.or_else(|| {
+                                    catalog
+                                        .find(&spec.catalog_id, &m.slug)
+                                        .and_then(|e| e.context_window())
+                                });
                                 out.push(ModelChoice {
                                     provider: spec.id.clone(),
                                     model: m.slug,

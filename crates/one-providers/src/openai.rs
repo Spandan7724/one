@@ -520,6 +520,8 @@ fn is_reasoning_param_error(message: &str) -> bool {
 pub struct PlanModel {
     pub slug: String,
     pub display_name: String,
+    /// The window the plan allows for this model (can be smaller than the API's).
+    pub context_window: Option<u64>,
 }
 
 /// `GET /v1/models` with a plan token: keep entries with `visibility == "list"`.
@@ -547,6 +549,7 @@ pub fn parse_plan_models(v: &Value) -> Vec<PlanModel> {
                 .and_then(Value::as_str)
                 .is_none_or(|v| v == "list")
         })
+        .filter(|m| m.get("supported_in_api").and_then(Value::as_bool) != Some(false))
         .filter_map(|m| {
             let slug = m
                 .get("slug")
@@ -558,7 +561,14 @@ pub fn parse_plan_models(v: &Value) -> Vec<PlanModel> {
                 .and_then(Value::as_str)
                 .unwrap_or(&slug)
                 .to_string();
-            Some(PlanModel { slug, display_name })
+            let positive = |k: &str| m.get(k).and_then(Value::as_u64).filter(|&n| n > 0);
+            let context_window =
+                positive("context_window").or_else(|| positive("max_context_window"));
+            Some(PlanModel {
+                slug,
+                display_name,
+                context_window,
+            })
         })
         .collect()
 }
@@ -821,16 +831,27 @@ mod tests {
 
     #[test]
     fn plan_model_list() {
+        // Shape as returned by the plan endpoint (trimmed).
         let v = json!({"models":[
-            {"slug":"gpt-a","display_name":"GPT A","visibility":"list"},
-            {"slug":"gpt-hidden","display_name":"H","visibility":"hide"}
+            {"slug":"gpt-a","display_name":"GPT A","visibility":"list","supported_in_api":true,"context_window":500000,"max_context_window":872000},
+            {"slug":"gpt-b","display_name":"GPT B","visibility":"list","max_context_window":272000},
+            {"slug":"gpt-hidden","display_name":"H","visibility":"hide","context_window":272000},
+            {"slug":"gpt-noapi","display_name":"N","visibility":"list","supported_in_api":false}
         ]});
         assert_eq!(
             parse_plan_models(&v),
-            vec![PlanModel {
-                slug: "gpt-a".into(),
-                display_name: "GPT A".into()
-            }]
+            vec![
+                PlanModel {
+                    slug: "gpt-a".into(),
+                    display_name: "GPT A".into(),
+                    context_window: Some(500_000),
+                },
+                PlanModel {
+                    slug: "gpt-b".into(),
+                    display_name: "GPT B".into(),
+                    context_window: Some(272_000),
+                },
+            ]
         );
     }
 

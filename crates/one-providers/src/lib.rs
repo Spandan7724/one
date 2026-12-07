@@ -387,21 +387,30 @@ pub async fn build(
 
     if spec.auth == AuthKind::ChatGpt {
         let auth = ChatGptAuth::new(store);
+        // The plan's own list is the source of truth for its models and their context windows
+        // (they differ from the API's). If it cannot be fetched, fall back to the catalog.
+        let plan_list = match auth.access_token().await {
+            Ok(token) => openai::list_plan_models(&spec.base_url, &token).await,
+            Err(e) => Err(e.into()),
+        };
         let model = match model_flag {
             Some(m) => m,
-            None => {
-                let token = auth.access_token().await?;
-                let list = openai::list_plan_models(&spec.base_url, &token).await?;
-                list.first()
-                    .map(|m| m.slug.clone())
-                    .ok_or_else(|| anyhow::anyhow!("the ChatGPT plan lists no models"))?
-            }
+            None => plan_list
+                .as_ref()
+                .map_err(|e| anyhow::anyhow!("could not list the ChatGPT plan's models: {e:#}"))?
+                .first()
+                .map(|m| m.slug.clone())
+                .ok_or_else(|| anyhow::anyhow!("the ChatGPT plan lists no models"))?,
         };
         let entry = catalog.find(&spec.catalog_id, &model);
+        let plan_window = plan_list
+            .ok()
+            .and_then(|l| l.into_iter().find(|m| m.slug == model))
+            .and_then(|m| m.context_window);
         let info = ModelInfo {
             provider: spec.id.clone(),
             model: model.clone(),
-            context_window: entry.and_then(|e| e.context_window()),
+            context_window: plan_window.or_else(|| entry.and_then(|e| e.context_window())),
             pricing: None,
             plan: true,
         };
