@@ -149,7 +149,10 @@ fn draw_extra(f: &mut Frame, app: &App, area: Rect, slash: &[(&str, &str)]) {
         let first = q.lines().next().unwrap_or("");
         lines.push(Line::from(vec![
             Span::styled(th.queued_icon, th.faint()),
-            Span::styled(truncate(first, area.width as usize - 12), th.dim()),
+            Span::styled(
+                truncate(first, (area.width as usize).saturating_sub(12)),
+                th.dim(),
+            ),
             Span::styled("  queued", th.faint()),
         ]));
     }
@@ -203,11 +206,9 @@ fn draw_input(f: &mut Frame, app: &App, area: Rect) {
         ..inner
     };
     f.render_widget(Paragraph::new(lines), r);
-    if app.overlay.is_none() {
-        f.set_cursor_position((
-            x0 + (prompt_w + ccol) as u16,
-            inner.y + (crow - skip) as u16,
-        ));
+    let cursor_x = x0 + (prompt_w + ccol) as u16;
+    if app.overlay.is_none() && h > 0 && cursor_x < inner.x + inner.width {
+        f.set_cursor_position((cursor_x, inner.y + crow.saturating_sub(skip) as u16));
     }
 }
 
@@ -386,5 +387,109 @@ fn draw_overlay(f: &mut Frame, ov: &Overlay, area: Rect) {
             }
             f.render_widget(Paragraph::new(lines), inner);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{App, Picker, PickerItem, PickerKind};
+    use crate::blocks::{Block, Kind, NoteLevel, ToolStatus};
+    use one_core::{Call, ContextEdit};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn sample_app() -> App {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(tx);
+        app.blocks.push(Block::new(Kind::User {
+            text: "fix the parser please, it is broken in many ways".into(),
+            images: 1,
+        }));
+        app.blocks.push(Block::new(Kind::Reasoning {
+            text: "**Plan**\n\nlook at tests\nthen fix".into(),
+        }));
+        app.blocks.push(Block::new(Kind::Assistant {
+            text: "# Heading\n\nSome `code` and a list:\n\n- a\n- b\n\n```rust\nfn x() {}\n```"
+                .into(),
+        }));
+        let call = Call {
+            id: "c".into(),
+            command: "cargo test -- --nocapture\nsecond line".into(),
+            timeout_s: None,
+            description: Some("Run the tests".into()),
+        };
+        app.blocks.push(Block::new(Kind::Tool {
+            call,
+            output: "line\n".repeat(50) + "\x1b[31mred\x1b[0m\ttab",
+            status: ToolStatus::Running,
+            started: Some(std::time::Instant::now()),
+            duration: None,
+            truncated: true,
+            output_path: None,
+        }));
+        app.blocks.push(Block::new(Kind::Edit(ContextEdit {
+            accepted: true,
+            lines_before: 84,
+            lines_after: 31,
+            tokens_before: 48_000,
+            tokens_after: 19_600,
+            before_path: None,
+            after_path: None,
+            message: "[one] loaded your edited transcript".into(),
+        })));
+        app.blocks.push(Block::new(Kind::Note {
+            text: "boom".into(),
+            level: NoteLevel::Error,
+        }));
+        app.queued.push("also do this".into());
+        app.status = Some("retry 1 in 2s · overloaded".into());
+        app.running = true;
+        app.input.set_text("/");
+        app
+    }
+
+    #[test]
+    fn draws_at_any_size_without_panicking() {
+        for (w, h) in [(1, 1), (5, 3), (12, 6), (40, 12), (80, 24), (200, 60)] {
+            for overlay in 0..3 {
+                let mut app = sample_app();
+                match overlay {
+                    1 => app.open_help(),
+                    2 => app.open_picker(Picker {
+                        title: "Model".into(),
+                        items: vec![PickerItem {
+                            label: "openai/gpt-x".into(),
+                            detail: "400k".into(),
+                            value: "openai/gpt-x".into(),
+                        }],
+                        selected: 0,
+                        filter: String::new(),
+                        kind: PickerKind::Model,
+                    }),
+                    _ => {}
+                }
+                let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+                term.draw(|f| draw(f, &mut app)).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn scrolled_view_shows_indicator() {
+        let mut app = sample_app();
+        app.input.clear();
+        let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        app.scroll_up(5);
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let text: String = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("more · ctrl+end"));
     }
 }
