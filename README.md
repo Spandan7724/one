@@ -13,11 +13,21 @@ call. It repairs what it safely can, reverts if the API rejects the result, and 
 
 ## Install
 
-```sh
+Prebuilt binaries for Linux (x86_64, arm64) and macOS (Apple Silicon, Intel):
 
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Spandan7724/one/releases/latest/download/one-cli-installer.sh | sh
 ```
 
-Rust 1.90 or newer is required.
+Or download an archive from [Releases](https://github.com/Spandan7724/one/releases).
+
+From source (Rust 1.90 or newer):
+
+```sh
+cargo install --locked --git https://github.com/Spandan7724/one one-cli
+```
+
+Both install a binary named `one`. Windows is not supported natively; use WSL.
 
 ## Sign in
 
