@@ -63,7 +63,11 @@ pub trait Host: Send + Sync + 'static {
         progress: mpsc::UnboundedSender<String>,
     ) -> BoxFuture<'static, anyhow::Result<String>>;
     /// Write a markdown export of a session directory; returns the path.
-    fn export(&self, session_dir: std::path::PathBuf) -> anyhow::Result<std::path::PathBuf>;
+    fn export(
+        &self,
+        session_dir: std::path::PathBuf,
+        html: bool,
+    ) -> anyhow::Result<std::path::PathBuf>;
 }
 
 /// Results of background host work.
@@ -279,8 +283,8 @@ async fn event_loop(
                     });
                 });
             }
-            Action::Export => match app.session_dir.clone() {
-                Some(dir) => match host.export(dir) {
+            Action::Export { html } => match app.session_dir.clone() {
+                Some(dir) => match host.export(dir, html) {
                     Ok(p) => app.note(format!("exported to {}", p.display()), NoteLevel::Info),
                     Err(e) => app.note(format!("export failed: {e:#}"), NoteLevel::Error),
                 },

@@ -34,6 +34,8 @@ pub struct EngineConfig {
     pub max_turns: Option<u64>,
     /// User override of the system prompt template.
     pub prompt_override: Option<String>,
+    /// Adopt the model's edits to its transcript (off only for the benchmark baseline).
+    pub context_edits: bool,
     /// Retries for transient errors before giving up.
     pub max_retries: u32,
     /// Base delay for exponential backoff.
@@ -48,6 +50,7 @@ impl Default for EngineConfig {
             output_limit: 40_000,
             max_turns: None,
             prompt_override: None,
+            context_edits: true,
             max_retries: 4,
             retry_base: Duration::from_secs(2),
         }
@@ -82,6 +85,44 @@ pub struct Engine {
 enum CallFailure {
     Interrupted,
     Fatal,
+}
+
+/// An error message with a hint the user can act on.
+pub fn explain(e: &ProviderError, provider: &str) -> String {
+    let hint = match e {
+        ProviderError::Auth(_) if provider == "chatgpt" => {
+            " — run `one login chatgpt` (or /login chatgpt) to sign in again".to_string()
+        }
+        ProviderError::Auth(_) => format!(
+            " — check the API key for {provider} (`one login {provider}` or its environment variable)"
+        ),
+        ProviderError::RateLimited { .. } => {
+            " — still rate limited after retries; wait a moment and send again".to_string()
+        }
+        ProviderError::Transient(m) if m.starts_with("network error") => {
+            " — check your network connection, then send again".to_string()
+        }
+        ProviderError::Transient(_) => {
+            " — the provider is having trouble; send again in a moment".to_string()
+        }
+        ProviderError::Rejected { message }
+            if message.contains("context")
+                && (message.contains("length")
+                    || message.contains("too long")
+                    || message.contains("exceed")) =>
+        {
+            " — the context is too large; ask the model to shorten its transcript, or /undo"
+                .to_string()
+        }
+        ProviderError::Rejected { message }
+            if message.to_lowercase().contains("model")
+                && (message.contains("not found") || message.contains("does not exist")) =>
+        {
+            " — the model id may be wrong; pick one with /model".to_string()
+        }
+        _ => String::new(),
+    };
+    format!("{e}{hint}")
 }
 
 impl Engine {
@@ -149,8 +190,13 @@ impl Engine {
                 .unwrap_or(0);
             file.set_version(versions);
         }
+        let template = if cfg.context_edits {
+            cfg.prompt_override.as_deref()
+        } else {
+            Some(prompt::BASELINE_PROMPT)
+        };
         let system = prompt::system_prompt(
-            cfg.prompt_override.as_deref(),
+            template,
             &prompt::Facts {
                 transcript: &session.transcript_path(),
                 outputs: &session.outputs_dir(),
@@ -346,6 +392,10 @@ impl Engine {
     }
 
     fn adopt_disk_edits(&mut self) {
+        if !self.cfg.context_edits {
+            // Baseline mode: the file is ours alone; whatever is on disk gets overwritten.
+            return;
+        }
         let state = self.file.check();
         let in_flight: Vec<Item> = self.items[self.saved_len.min(self.items.len())..].to_vec();
         let lines_before = self.saved_len;
@@ -662,7 +712,7 @@ impl Engine {
                         self.emit(Event::Meter(self.snapshot()));
                         continue;
                     }
-                    self.emit(Event::Error(e.to_string()));
+                    self.emit(Event::Error(explain(&e, &self.provider.info().provider)));
                     return Err(CallFailure::Fatal);
                 }
                 Err(e) if e.is_retryable() && attempt < self.cfg.max_retries => {
@@ -692,7 +742,7 @@ impl Engine {
                 Err(e) => {
                     self.session
                         .journal("error", serde_json::json!({"error": e.to_string()}));
-                    self.emit(Event::Error(e.to_string()));
+                    self.emit(Event::Error(explain(&e, &self.provider.info().provider)));
                     return Err(CallFailure::Fatal);
                 }
             }
@@ -763,5 +813,29 @@ impl Engine {
             truncated: result.truncated,
         });
         result.text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_get_hints() {
+        assert!(
+            explain(&ProviderError::Auth("401".into()), "chatgpt").contains("one login chatgpt")
+        );
+        assert!(
+            explain(&ProviderError::Auth("401".into()), "anthropic")
+                .contains("one login anthropic")
+        );
+        assert!(
+            explain(&ProviderError::Transient("network error: dns".into()), "x")
+                .contains("network connection")
+        );
+        let e = ProviderError::Rejected {
+            message: "maximum context length exceeded".into(),
+        };
+        assert!(explain(&e, "x").contains("shorten its transcript"));
     }
 }

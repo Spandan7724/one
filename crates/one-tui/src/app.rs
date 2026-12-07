@@ -22,7 +22,7 @@ pub enum Action {
     PickModel,
     SwitchModel { provider: String, model: String },
     Login(String),
-    Export,
+    Export { html: bool },
 }
 
 pub struct Picker {
@@ -78,7 +78,10 @@ pub const SLASH_COMMANDS: &[(&str, &str)] = &[
         "/undo",
         "restore the transcript to before your last message",
     ),
-    ("/export", "write the session as markdown"),
+    (
+        "/export",
+        "write the session as markdown (/export html for a web page)",
+    ),
     (
         "/login",
         "sign in: /login chatgpt, or /login <provider> <api key>",
@@ -733,7 +736,11 @@ impl App {
                     let _ = self.commands.send(Command::Undo);
                 }
             }
-            "/export" => return Action::Export,
+            "/export" => {
+                return Action::Export {
+                    html: args.first() == Some(&"html"),
+                };
+            }
             "/login" => match args.as_slice() {
                 [] => self.note(
                     "usage: /login chatgpt  ·  /login <provider> <api key>",

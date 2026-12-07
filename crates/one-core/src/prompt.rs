@@ -25,6 +25,19 @@ share) and out, cost and elapsed time.
 
 Replying without a tool call ends your turn and hands control back to the user.";
 
+/// Baseline for benchmarks: same environment, but the transcript is not offered for editing.
+pub const BASELINE_PROMPT: &str = "\
+You are running inside `one`, a minimal agent loop. The loop sends you this conversation, runs the \
+tool calls you make, and appends their results. How you approach the task is up to you.
+
+You have one tool, `bash`. It runs commands as the user, in the working directory, with no \
+sandbox. Full output of every command is in {outputs}/.
+
+After each turn a meter line shows the turn number, context size / window, tokens in (cached \
+share) and out, cost and elapsed time.
+
+Replying without a tool call ends your turn and hands control back to the user.";
+
 pub const TOOL_DESCRIPTION: &str = "\
 Run a command with `bash -lc` in the working directory. stdin is /dev/null; stdout and stderr \
 are combined. Long output is truncated in the middle; the full output is saved to a file named \

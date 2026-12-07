@@ -43,6 +43,9 @@ struct Cli {
     /// Use a scripted model (try the UI without a provider).
     #[arg(long, hide = true)]
     demo: bool,
+    /// Benchmark baseline: don't offer or adopt transcript edits.
+    #[arg(long, hide = true)]
+    no_context_edits: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -55,6 +58,13 @@ enum Cmd {
     Logout { provider: String },
     /// List models (from models.dev, or the plan's list for chatgpt).
     Models { provider: Option<String> },
+    /// Export a session (default: the latest in this directory) as Markdown or HTML.
+    Export {
+        /// Session id (or prefix).
+        session: Option<String>,
+        #[arg(long)]
+        html: bool,
+    },
     /// List sessions.
     Sessions {
         /// Show sessions from every directory.
@@ -79,6 +89,14 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Cmd::Logout { provider }) => return logout(&provider).await,
         Some(Cmd::Models { provider }) => return list_models(&cfg, provider.as_deref()).await,
         Some(Cmd::Sessions { all }) => return list_sessions(all),
+        Some(Cmd::Export { session, html }) => {
+            let cwd = std::env::current_dir()?;
+            let dir = find_session(&cwd, session.is_none(), session.as_deref())?
+                .ok_or_else(|| anyhow::anyhow!("no session to export"))?;
+            let path = host::export_session(&dir, &cwd, html)?;
+            println!("{}", path.display());
+            return Ok(());
+        }
         None => {}
     }
 
@@ -134,6 +152,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         output_limit: cfg.output_limit,
         max_turns: cli.max_turns.or(cfg.max_turns),
         prompt_override: Config::prompt_override(),
+        context_edits: !cli.no_context_edits,
         ..Default::default()
     };
     let host = host::CliHost {

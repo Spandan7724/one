@@ -244,21 +244,34 @@ impl Host for CliHost {
         .boxed()
     }
 
-    fn export(&self, session_dir: PathBuf) -> anyhow::Result<PathBuf> {
-        let session = Session::open(&session_dir)?;
-        let text = std::fs::read_to_string(session.transcript_path())?;
-        let items = one_core::transcript::parse(&text)
-            .map_err(|e| anyhow::anyhow!("transcript does not parse: {}", e[0]))?;
-        let title = if session.meta.title.is_empty() {
-            session.meta.id.clone()
-        } else {
-            session.meta.title.clone()
-        };
-        let md = one_core::export::markdown(&title, &items);
-        let path = self.cwd.join(format!("one-{}.md", session.meta.id));
-        std::fs::write(&path, md)?;
-        Ok(path)
+    fn export(&self, session_dir: PathBuf, html: bool) -> anyhow::Result<PathBuf> {
+        export_session(&session_dir, &self.cwd, html)
     }
+}
+
+/// Write a session as Markdown or HTML into `out_dir`; returns the file path.
+pub fn export_session(
+    session_dir: &std::path::Path,
+    out_dir: &std::path::Path,
+    html: bool,
+) -> anyhow::Result<PathBuf> {
+    let session = Session::open(session_dir)?;
+    let text = std::fs::read_to_string(session.transcript_path())?;
+    let items = one_core::transcript::parse(&text)
+        .map_err(|e| anyhow::anyhow!("transcript does not parse: {}", e[0]))?;
+    let title = if session.meta.title.is_empty() {
+        session.meta.id.clone()
+    } else {
+        session.meta.title.clone()
+    };
+    let (body, ext) = if html {
+        (one_core::export::html(&title, &items), "html")
+    } else {
+        (one_core::export::markdown(&title, &items), "md")
+    };
+    let path = out_dir.join(format!("one-{}.{ext}", session.meta.id));
+    std::fs::write(&path, body)?;
+    Ok(path)
 }
 
 fn fmt_ctx(c: Option<u64>) -> String {

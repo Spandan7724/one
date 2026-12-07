@@ -386,3 +386,27 @@ async fn max_turns_stops_the_loop() {
     }
     assert_eq!(provider.remaining(), 1);
 }
+
+#[tokio::test]
+async fn baseline_mode_ignores_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::create(dir.path(), dir.path(), "mock", "mock-1").unwrap();
+    let transcript = session.transcript_path();
+    let provider = Arc::new(MockProvider::new(vec![
+        mock::bash("c1", r#"sed -i '/hello/d' "$ONE_TRANSCRIPT""#),
+        mock::reply("ok"),
+    ]));
+    let cfg = EngineConfig {
+        cwd: dir.path().into(),
+        context_edits: false,
+        ..Default::default()
+    };
+    let mut handle = Engine::spawn(cfg, provider.clone(), session).unwrap();
+    handle.commands.send(Command::Send("hello".into())).unwrap();
+    while !matches!(handle.events.recv().await.unwrap(), Event::Idle { .. }) {}
+    let seen = texts(&provider.requests.lock().unwrap()[1]);
+    assert_eq!(seen[0], "user:hello");
+    assert!(!seen.iter().any(|t| t.contains("edited")));
+    let on_disk = std::fs::read_to_string(transcript).unwrap();
+    assert!(on_disk.contains("hello"));
+}
