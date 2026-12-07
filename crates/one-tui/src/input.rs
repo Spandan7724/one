@@ -16,7 +16,10 @@ pub struct Input {
 
 impl Input {
     pub fn new() -> Self {
-        Self { lines: vec![String::new()], ..Default::default() }
+        Self {
+            lines: vec![String::new()],
+            ..Default::default()
+        }
     }
 
     pub fn text(&self) -> String {

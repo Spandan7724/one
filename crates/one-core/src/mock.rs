@@ -1,6 +1,8 @@
 //! A scripted provider for offline tests of the loop.
 
-use crate::provider::{Delta, ModelInfo, ModelRequest, ModelResponse, Provider, ProviderError, Usage};
+use crate::provider::{
+    Delta, ModelInfo, ModelRequest, ModelResponse, Provider, ProviderError, Usage,
+};
 use crate::transcript::{Call, Item};
 use async_trait::async_trait;
 use std::collections::VecDeque;
@@ -48,12 +50,25 @@ pub fn reply(text: &str) -> Step {
 
 /// A step that makes one bash call.
 pub fn bash(call_id: &str, command: &str) -> Step {
-    let call = Call { id: call_id.into(), command: command.into(), timeout_s: None, description: None };
+    let call = Call {
+        id: call_id.into(),
+        command: command.into(),
+        timeout_s: None,
+        description: None,
+    };
     Box::new(move |_| Ok(response(vec![Item::assistant("", vec![call])])))
 }
 
 pub fn response(items: Vec<Item>) -> ModelResponse {
-    ModelResponse { items, usage: Usage { input_tokens: 1000, cached_tokens: 500, output_tokens: 50, ..Default::default() } }
+    ModelResponse {
+        items,
+        usage: Usage {
+            input_tokens: 1000,
+            cached_tokens: 500,
+            output_tokens: 50,
+            ..Default::default()
+        },
+    }
 }
 
 #[async_trait]

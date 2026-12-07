@@ -19,7 +19,8 @@ pub const DISCOVERY_URL: &str = "https://auth.openai.com/.well-known/openid-conf
 /// First-time registration entrypoint. Never used for token exchange.
 pub const REGISTRATION_CLIENT_ID: &str = "dynamic_agent_client";
 pub const RESOURCE: &str = "https://api.openai.com/v1";
-pub const SCOPES: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+pub const SCOPES: &str =
+    "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 /// Scope that grants plan usage.
 pub const PLAN_SCOPE: &str = "chatgpt.tokens.use.direct";
 pub const AGENT_NAME: &str = "one";
@@ -66,7 +67,9 @@ impl ChatGptCredentials {
     }
 
     fn needs_refresh(&self, now: i64) -> bool {
-        let Some(exp) = self.expires_at else { return true };
+        let Some(exp) = self.expires_at else {
+            return true;
+        };
         let due = exp - REFRESH_MARGIN_S <= now;
         let allowed = self.earliest_refresh_at.is_none_or(|t| now >= t) || exp <= now;
         due && allowed
@@ -121,13 +124,19 @@ pub struct AuthorizeRequest {
 }
 
 /// Build the authorize URL. `saved` is the previous sign-in, if any (reauthorization).
-pub fn authorize_request(saved: Option<&ChatGptCredentials>, host_id: &str, port: u16) -> AuthorizeRequest {
+pub fn authorize_request(
+    saved: Option<&ChatGptCredentials>,
+    host_id: &str,
+    port: u16,
+) -> AuthorizeRequest {
     let pkce = Pkce::new();
     let state = pkce::random_token();
     let nonce = pkce::random_token();
     let redirect_uri = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
     let reauth = saved.filter(|c| !c.client_id.is_empty());
-    let client_id = reauth.map(|c| c.client_id.clone()).unwrap_or_else(|| REGISTRATION_CLIENT_ID.into());
+    let client_id = reauth
+        .map(|c| c.client_id.clone())
+        .unwrap_or_else(|| REGISTRATION_CLIENT_ID.into());
 
     let mut url = url::Url::parse(AUTHORIZE_URL).expect("static url");
     {
@@ -156,7 +165,14 @@ pub fn authorize_request(saved: Option<&ChatGptCredentials>, host_id: &str, port
         q.append_pair("code_challenge", &pkce.challenge);
         q.append_pair("code_challenge_method", "S256");
     }
-    AuthorizeRequest { url: url.into(), client_id, redirect_uri, state, nonce, pkce }
+    AuthorizeRequest {
+        url: url.into(),
+        client_id,
+        redirect_uri,
+        state,
+        nonce,
+        pkce,
+    }
 }
 
 /// Validate the callback query. Returns (code, issued client id if present).
@@ -166,7 +182,9 @@ pub fn check_callback(
     saved_client_id: Option<&str>,
 ) -> anyhow::Result<(String, Option<String>)> {
     if params.get("state").map(String::as_str) != Some(expected_state) {
-        anyhow::bail!("sign-in failed: the callback's state did not match (possible CSRF); try again");
+        anyhow::bail!(
+            "sign-in failed: the callback's state did not match (possible CSRF); try again"
+        );
     }
     if let Some(err) = params.get("error") {
         if err == "access_denied" {
@@ -175,13 +193,20 @@ pub fn check_callback(
         let desc = params.get("error_description").cloned().unwrap_or_default();
         anyhow::bail!("sign-in failed: {err} {desc}");
     }
-    let code = params.get("code").cloned().ok_or_else(|| anyhow::anyhow!("sign-in failed: no code in callback"))?;
+    let code = params
+        .get("code")
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("sign-in failed: no code in callback"))?;
     let returned = params.get("client_id").cloned();
     match (saved_client_id, &returned) {
         (Some(saved), Some(r)) if saved != r => {
-            anyhow::bail!("sign-in failed: callback client_id {r} differs from the saved client id {saved}")
+            anyhow::bail!(
+                "sign-in failed: callback client_id {r} differs from the saved client id {saved}"
+            )
         }
-        (None, None) => anyhow::bail!("registration incomplete: the callback did not return an issued client id"),
+        (None, None) => anyhow::bail!(
+            "registration incomplete: the callback did not return an issued client id"
+        ),
         _ => {}
     }
     Ok((code, returned))
@@ -199,7 +224,9 @@ pub async fn login(store: &AuthStore, print: impl Fn(&str)) -> anyhow::Result<Ch
             let _ = e;
             tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?
         }
-        Err(e) => anyhow::bail!("cannot listen on 127.0.0.1:{DEFAULT_PORT} for the sign-in callback: {e}"),
+        Err(e) => {
+            anyhow::bail!("cannot listen on 127.0.0.1:{DEFAULT_PORT} for the sign-in callback: {e}")
+        }
     };
     let port = listener.local_addr()?.port();
     let req = authorize_request(saved.as_ref(), &host_id, port);
@@ -211,8 +238,14 @@ pub async fn login(store: &AuthStore, print: impl Fn(&str)) -> anyhow::Result<Ch
     let params = tokio::time::timeout(Duration::from_secs(600), wait_for_callback(&listener))
         .await
         .map_err(|_| anyhow::anyhow!("timed out waiting for the browser sign-in"))??;
-    let (code, issued) = check_callback(&params, &req.state, saved.as_ref().map(|c| c.client_id.as_str()))?;
-    let client_id = issued.or_else(|| saved.as_ref().map(|c| c.client_id.clone())).expect("checked above");
+    let (code, issued) = check_callback(
+        &params,
+        &req.state,
+        saved.as_ref().map(|c| c.client_id.as_str()),
+    )?;
+    let client_id = issued
+        .or_else(|| saved.as_ref().map(|c| c.client_id.clone()))
+        .expect("checked above");
 
     let client = http();
     let resp = client
@@ -246,7 +279,9 @@ pub async fn login(store: &AuthStore, print: impl Fn(&str)) -> anyhow::Result<Ch
         Ok(())
     })?;
     if !creds.has_plan_scope() {
-        print("Signed in, but plan usage was not granted (chatgpt.tokens.use.direct missing). Plan usage is disabled; use an API key instead.");
+        print(
+            "Signed in, but plan usage was not granted (chatgpt.tokens.use.direct missing). Plan usage is disabled; use an API key instead.",
+        );
     }
     Ok(creds)
 }
@@ -272,7 +307,8 @@ async fn parse_token_response(resp: reqwest::Response) -> anyhow::Result<TokenRe
     let status = resp.status();
     let body = resp.text().await?;
     if status.is_success() {
-        return serde_json::from_str(&body).map_err(|e| anyhow::anyhow!("unexpected token response: {e}"));
+        return serde_json::from_str(&body)
+            .map_err(|e| anyhow::anyhow!("unexpected token response: {e}"));
     }
     let err: OAuthError = serde_json::from_str(&body).unwrap_or(OAuthError {
         error: None,
@@ -296,7 +332,11 @@ pub struct TokenError {
 
 impl std::fmt::Display for TokenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "token endpoint returned {} {}: {}", self.status, self.code, self.message)
+        write!(
+            f,
+            "token endpoint returned {} {}: {}",
+            self.status, self.code, self.message
+        )
     }
 }
 
@@ -334,13 +374,30 @@ struct Discovery {
 }
 
 async fn discovery(client: &reqwest::Client) -> anyhow::Result<Discovery> {
-    Ok(client.get(DISCOVERY_URL).send().await?.error_for_status()?.json().await?)
+    Ok(client
+        .get(DISCOVERY_URL)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?)
 }
 
 /// Verify the ID token's signature (JWKS from discovery), issuer, audience, expiry and nonce.
-async fn verify_id_token(client: &reqwest::Client, token: &str, client_id: &str, nonce: &str) -> anyhow::Result<IdClaims> {
+async fn verify_id_token(
+    client: &reqwest::Client,
+    token: &str,
+    client_id: &str,
+    nonce: &str,
+) -> anyhow::Result<IdClaims> {
     let disc = discovery(client).await?;
-    let jwks: jsonwebtoken::jwk::JwkSet = client.get(&disc.jwks_uri).send().await?.error_for_status()?.json().await?;
+    let jwks: jsonwebtoken::jwk::JwkSet = client
+        .get(&disc.jwks_uri)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
     let header = jsonwebtoken::decode_header(token)?;
     let jwk = match &header.kid {
         Some(kid) => jwks.find(kid),
@@ -360,14 +417,18 @@ async fn verify_id_token(client: &reqwest::Client, token: &str, client_id: &str,
 }
 
 /// Accept connections until the callback path arrives; answer the browser; return the query.
-async fn wait_for_callback(listener: &tokio::net::TcpListener) -> anyhow::Result<HashMap<String, String>> {
+async fn wait_for_callback(
+    listener: &tokio::net::TcpListener,
+) -> anyhow::Result<HashMap<String, String>> {
     loop {
         let (mut sock, _) = listener.accept().await?;
         let mut buf = vec![0u8; 8192];
         let mut len = 0;
         // Read until the end of the request line/headers (or the buffer is full).
         while len < buf.len() {
-            let n = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut buf[len..])).await.unwrap_or(Ok(0))?;
+            let n = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut buf[len..]))
+                .await
+                .unwrap_or(Ok(0))?;
             if n == 0 {
                 break;
             }
@@ -377,7 +438,11 @@ async fn wait_for_callback(listener: &tokio::net::TcpListener) -> anyhow::Result
             }
         }
         let head = String::from_utf8_lossy(&buf[..len]);
-        let target = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
+        let target = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .unwrap_or("");
         let parsed = url::Url::parse(&format!("http://127.0.0.1{target}")).ok();
         match parsed {
             Some(u) if u.path() == CALLBACK_PATH => {
@@ -397,7 +462,11 @@ async fn wait_for_callback(listener: &tokio::net::TcpListener) -> anyhow::Result
                 return Ok(params);
             }
             _ => {
-                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                let _ = sock
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
             }
         }
     }
@@ -429,7 +498,8 @@ impl ChatGptAuth {
     }
 
     async fn token(&self, force: bool) -> anyhow::Result<String> {
-        let not_signed_in = || anyhow::anyhow!("not signed in with ChatGPT; run `one login chatgpt`");
+        let not_signed_in =
+            || anyhow::anyhow!("not signed in with ChatGPT; run `one login chatgpt`");
         let creds = self.credentials()?.ok_or_else(not_signed_in)?;
         if !force && !creds.needs_refresh(now()) {
             return creds.access_token.ok_or_else(not_signed_in);
@@ -439,7 +509,11 @@ impl ChatGptAuth {
         let stale_token = creds.access_token.clone();
         let _lock = tokio::task::spawn_blocking(move || store.lock()).await??;
         let mut file = self.store.load()?;
-        let mut creds = file.chatgpt.clone().filter(|c| c.signed_in()).ok_or_else(not_signed_in)?;
+        let mut creds = file
+            .chatgpt
+            .clone()
+            .filter(|c| c.signed_in())
+            .ok_or_else(not_signed_in)?;
         let refreshed_elsewhere = creds.access_token != stale_token;
         if refreshed_elsewhere && !creds.needs_refresh(now()) {
             return creds.access_token.ok_or_else(not_signed_in);
@@ -474,7 +548,10 @@ impl ChatGptAuth {
                     creds.refresh_token = None;
                     file.chatgpt = Some(creds);
                     self.store.save(&file)?;
-                    anyhow::bail!("ChatGPT session expired ({}); run `one login chatgpt`", te.code);
+                    anyhow::bail!(
+                        "ChatGPT session expired ({}); run `one login chatgpt`",
+                        te.code
+                    );
                 }
                 Err(e)
             }
@@ -484,7 +561,9 @@ impl ChatGptAuth {
 
 /// Revoke the refresh token and forget the tokens (the client id is kept for the next sign-in).
 pub async fn logout(store: &AuthStore) -> anyhow::Result<bool> {
-    let Some(creds) = store.load()?.chatgpt else { return Ok(false) };
+    let Some(creds) = store.load()?.chatgpt else {
+        return Ok(false);
+    };
     if let Some(refresh) = &creds.refresh_token {
         let client = http();
         if let Ok(disc) = discovery(&client).await
@@ -509,7 +588,11 @@ pub async fn logout(store: &AuthStore) -> anyhow::Result<bool> {
     }
     store.update(|f| {
         if let Some(c) = f.chatgpt.as_mut() {
-            *c = ChatGptCredentials { client_id: c.client_id.clone(), email: c.email.clone(), ..Default::default() };
+            *c = ChatGptCredentials {
+                client_id: c.client_id.clone(),
+                email: c.email.clone(),
+                ..Default::default()
+            };
         }
         Ok(())
     })?;
@@ -521,7 +604,11 @@ mod tests {
     use super::*;
 
     fn query(url: &str) -> HashMap<String, String> {
-        url::Url::parse(url).unwrap().query_pairs().into_owned().collect()
+        url::Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect()
     }
 
     #[test]
@@ -534,7 +621,10 @@ mod tests {
         assert_eq!(q["ext_agent_host_id"], "urn:uuid:abc");
         assert_eq!(q["response_type"], "code");
         assert_eq!(q["redirect_uri"], "http://127.0.0.1:1455/auth/callback");
-        assert_eq!(q["scope"], "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct");
+        assert_eq!(
+            q["scope"],
+            "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+        );
         assert_eq!(q["resource"], "https://api.openai.com/v1");
         assert_eq!(q["code_challenge_method"], "S256");
         assert_eq!(q["code_challenge"], pkce::challenge(&r.pkce.verifier));
@@ -564,21 +654,40 @@ mod tests {
 
     #[test]
     fn callback_checks() {
-        let mk = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mk = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
         let ok = mk(&[("code", "c"), ("state", "s"), ("client_id", "oaiapp_1")]);
-        assert_eq!(check_callback(&ok, "s", None).unwrap(), ("c".into(), Some("oaiapp_1".into())));
+        assert_eq!(
+            check_callback(&ok, "s", None).unwrap(),
+            ("c".into(), Some("oaiapp_1".into()))
+        );
         assert!(check_callback(&ok, "other", None).is_err());
         assert!(check_callback(&ok, "s", Some("oaiapp_2")).is_err());
         let reauth = mk(&[("code", "c"), ("state", "s")]);
         assert!(check_callback(&reauth, "s", Some("oaiapp_1")).is_ok());
-        assert!(check_callback(&reauth, "s", None).is_err(), "new registration must return a client id");
+        assert!(
+            check_callback(&reauth, "s", None).is_err(),
+            "new registration must return a client id"
+        );
         let denied = mk(&[("error", "access_denied"), ("state", "s")]);
-        assert!(check_callback(&denied, "s", None).unwrap_err().to_string().contains("cancelled"));
+        assert!(
+            check_callback(&denied, "s", None)
+                .unwrap_err()
+                .to_string()
+                .contains("cancelled")
+        );
     }
 
     #[test]
     fn refresh_timing() {
-        let mut c = ChatGptCredentials { expires_at: Some(10_000), ..Default::default() };
+        let mut c = ChatGptCredentials {
+            expires_at: Some(10_000),
+            ..Default::default()
+        };
         assert!(!c.needs_refresh(9_000));
         assert!(c.needs_refresh(9_800));
         c.earliest_refresh_at = Some(9_900);
@@ -588,13 +697,20 @@ mod tests {
 
     #[tokio::test]
     async fn callback_server_parses_query() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move { wait_for_callback(&listener).await });
         let client = reqwest::Client::new();
-        let _ = client.get(format!("http://127.0.0.1:{port}/favicon.ico")).send().await;
+        let _ = client
+            .get(format!("http://127.0.0.1:{port}/favicon.ico"))
+            .send()
+            .await;
         let r = client
-            .get(format!("http://127.0.0.1:{port}/auth/callback?code=abc&state=xyz&client_id=oaiapp_1"))
+            .get(format!(
+                "http://127.0.0.1:{port}/auth/callback?code=abc&state=xyz&client_id=oaiapp_1"
+            ))
             .send()
             .await
             .unwrap();

@@ -174,7 +174,13 @@ pub async fn run(
         text.push('\n');
     }
     text.push_str(&footer);
-    BashResult { outcome, duration, total_bytes: capture.total, text, truncated }
+    BashResult {
+        outcome,
+        duration,
+        total_bytes: capture.total,
+        text,
+        truncated,
+    }
 }
 
 async fn drain_briefly(
@@ -222,7 +228,11 @@ fn kill_group(pgid: Option<i32>) {
 
 pub fn fmt_secs(d: Duration) -> String {
     let s = d.as_secs_f64();
-    if s < 60.0 { format!("{s:.1}s") } else { format!("{}m{:02}s", (s / 60.0) as u64, (s as u64) % 60) }
+    if s < 60.0 {
+        format!("{s:.1}s")
+    } else {
+        format!("{}m{:02}s", (s / 60.0) as u64, (s as u64) % 60)
+    }
 }
 
 /// Keeps the head and tail of the output within a character budget.
@@ -235,7 +245,12 @@ struct Capture {
 
 impl Capture {
     fn new(limit: usize) -> Self {
-        Self { limit, head: Vec::new(), tail: Default::default(), total: 0 }
+        Self {
+            limit,
+            head: Vec::new(),
+            tail: Default::default(),
+            total: 0,
+        }
     }
 
     fn push(&mut self, mut chunk: &[u8]) {
@@ -286,7 +301,11 @@ fn trim_utf8_end(b: &[u8]) -> &[u8] {
 
 /// Drop continuation bytes at the start.
 fn trim_utf8_start(b: &[u8]) -> &[u8] {
-    let skip = b.iter().take(3).take_while(|&&c| (c & 0xC0) == 0x80).count();
+    let skip = b
+        .iter()
+        .take(3)
+        .take_while(|&&c| (c & 0xC0) == 0x80)
+        .count();
     &b[skip..]
 }
 
@@ -335,7 +354,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut seen = String::new();
         let r = run(
-            &req(dir.path(), "echo out; echo err >&2; echo $ONE_TEST; exit 3", 10, 1000),
+            &req(
+                dir.path(),
+                "echo out; echo err >&2; echo $ONE_TEST; exit 3",
+                10,
+                1000,
+            ),
             &CancellationToken::new(),
             |s| seen.push_str(s),
         )
@@ -343,13 +367,21 @@ mod tests {
         assert_eq!(r.outcome, Outcome::Exited(3));
         assert!(r.text.starts_with("out\nerr\nyes\n[exit 3, "), "{}", r.text);
         assert_eq!(seen, "out\nerr\nyes\n");
-        assert_eq!(std::fs::read_to_string(dir.path().join("outputs/1.txt")).unwrap(), seen);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("outputs/1.txt")).unwrap(),
+            seen
+        );
     }
 
     #[tokio::test]
     async fn truncates_in_the_middle() {
         let dir = tempfile::tempdir().unwrap();
-        let r = run(&req(dir.path(), "seq 1 10000", 10, 100), &CancellationToken::new(), |_| {}).await;
+        let r = run(
+            &req(dir.path(), "seq 1 10000", 10, 100),
+            &CancellationToken::new(),
+            |_| {},
+        )
+        .await;
         assert!(r.truncated);
         assert!(r.text.starts_with("1\n2\n3\n"));
         assert!(r.text.contains("bytes omitted"));
@@ -361,11 +393,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("survived");
         let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
-        let r = run(&req(dir.path(), &cmd, 1, 1000), &CancellationToken::new(), |_| {}).await;
+        let r = run(
+            &req(dir.path(), &cmd, 1, 1000),
+            &CancellationToken::new(),
+            |_| {},
+        )
+        .await;
         assert_eq!(r.outcome, Outcome::TimedOut);
         assert!(r.text.ends_with("[killed after 1s timeout]"));
         tokio::time::sleep(Duration::from_millis(2500)).await;
-        assert!(!marker.exists(), "child of the command outlived the timeout");
+        assert!(
+            !marker.exists(),
+            "child of the command outlived the timeout"
+        );
     }
 
     #[tokio::test]
@@ -386,7 +426,12 @@ mod tests {
     async fn detached_background_job_does_not_block() {
         let dir = tempfile::tempdir().unwrap();
         let start = Instant::now();
-        let r = run(&req(dir.path(), "sleep 5 & echo started", 30, 1000), &CancellationToken::new(), |_| {}).await;
+        let r = run(
+            &req(dir.path(), "sleep 5 & echo started", 30, 1000),
+            &CancellationToken::new(),
+            |_| {},
+        )
+        .await;
         assert_eq!(r.outcome, Outcome::Exited(0));
         assert!(start.elapsed() < Duration::from_secs(3));
         assert!(r.text.starts_with("started"));

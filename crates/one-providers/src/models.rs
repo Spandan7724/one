@@ -111,7 +111,9 @@ impl Catalog {
             return Some(m);
         }
         let bare = model.rsplit('/').next().unwrap_or(model);
-        self.providers.values().find_map(|p| p.models.get(model).or_else(|| p.models.get(bare)))
+        self.providers
+            .values()
+            .find_map(|p| p.models.get(model).or_else(|| p.models.get(bare)))
     }
 
     /// The newest tool-calling model of a provider (used when none is configured).
@@ -121,14 +123,25 @@ impl Catalog {
             .models
             .values()
             .filter(|m| m.tool_call)
-            .max_by(|a, b| a.release_date.cmp(&b.release_date).then_with(|| a.id.cmp(&b.id)))
+            .max_by(|a, b| {
+                a.release_date
+                    .cmp(&b.release_date)
+                    .then_with(|| a.id.cmp(&b.id))
+            })
     }
 
     /// Models of a provider that can call tools, newest first.
     pub fn tool_models(&self, provider: &str) -> Vec<&ModelEntry> {
-        let mut v: Vec<&ModelEntry> =
-            self.providers.get(provider).map(|p| p.models.values().filter(|m| m.tool_call).collect()).unwrap_or_default();
-        v.sort_by(|a, b| b.release_date.cmp(&a.release_date).then_with(|| a.id.cmp(&b.id)));
+        let mut v: Vec<&ModelEntry> = self
+            .providers
+            .get(provider)
+            .map(|p| p.models.values().filter(|m| m.tool_call).collect())
+            .unwrap_or_default();
+        v.sort_by(|a, b| {
+            b.release_date
+                .cmp(&a.release_date)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         v
     }
 }
@@ -149,7 +162,10 @@ fn is_fresh(path: &Path) -> bool {
 /// (a stale one is refreshed in the background for next time); with no cache, fetch briefly.
 pub async fn load() -> Catalog {
     let path = cache_path();
-    if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| Catalog::parse(&t).ok()) {
+    if let Some(c) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| Catalog::parse(&t).ok())
+    {
         if !is_fresh(&path) {
             tokio::spawn(async move {
                 let _ = refresh(&path, Duration::from_secs(30)).await;
@@ -157,7 +173,9 @@ pub async fn load() -> Catalog {
         }
         return c;
     }
-    refresh(&path, Duration::from_secs(4)).await.unwrap_or_default()
+    refresh(&path, Duration::from_secs(4))
+        .await
+        .unwrap_or_default()
 }
 
 /// Fetch models.dev now and write the cache.

@@ -27,7 +27,9 @@ pub struct Pricing {
 
 impl Pricing {
     pub fn cost(&self, u: &Usage) -> f64 {
-        let uncached = u.input_tokens.saturating_sub(u.cached_tokens + u.cache_write_tokens);
+        let uncached = u
+            .input_tokens
+            .saturating_sub(u.cached_tokens + u.cache_write_tokens);
         let cached_rate = self.cache_read.unwrap_or(self.input);
         let write_rate = self.cache_write.unwrap_or(self.input);
         (uncached as f64 * self.input
@@ -72,9 +74,14 @@ pub enum Delta {
     Text(String),
     Reasoning(String),
     /// A tool call began (id, may be empty until known).
-    CallStarted { id: String },
+    CallStarted {
+        id: String,
+    },
     /// Raw argument JSON fragment.
-    CallArgs { id: String, fragment: String },
+    CallArgs {
+        id: String,
+        fragment: String,
+    },
 }
 
 /// The result of a completed call: new transcript items (reasoning, assistant) and usage.
@@ -92,7 +99,10 @@ pub enum ProviderError {
     #[error("authentication failed: {0}")]
     Auth(String),
     #[error("rate limited: {message}")]
-    RateLimited { message: String, retry_after_s: Option<u64> },
+    RateLimited {
+        message: String,
+        retry_after_s: Option<u64>,
+    },
     /// Network errors, 5xx, overloaded: worth retrying.
     #[error("temporary error: {0}")]
     Transient(String),
@@ -106,14 +116,19 @@ impl ProviderError {
         match self {
             ProviderError::Rejected { message } => {
                 let m = message.to_lowercase();
-                ["reasoning", "encrypted", "signature", "thinking", "thought"].iter().any(|k| m.contains(k))
+                ["reasoning", "encrypted", "signature", "thinking", "thought"]
+                    .iter()
+                    .any(|k| m.contains(k))
             }
             _ => false,
         }
     }
 
     pub fn is_retryable(&self) -> bool {
-        matches!(self, ProviderError::Transient(_) | ProviderError::RateLimited { .. })
+        matches!(
+            self,
+            ProviderError::Transient(_) | ProviderError::RateLimited { .. }
+        )
     }
 }
 

@@ -9,19 +9,33 @@ struct Style {
 
 impl Style {
     fn dim(&self, s: &str) -> String {
-        if self.on { format!("\x1b[2m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[2m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn bold(&self, s: &str) -> String {
-        if self.on { format!("\x1b[1m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[1m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn color(&self, code: u8, s: &str) -> String {
-        if self.on { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[{code}m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
 }
 
 /// Run one task to completion. Returns false if the turn ended in an error.
 pub async fn run(mut handle: EngineHandle, task: String) -> bool {
-    let st = Style { on: std::io::stderr().is_terminal() };
+    let st = Style {
+        on: std::io::stderr().is_terminal(),
+    };
     let mut err = std::io::stderr();
     let _ = handle.commands.send(Command::Send(task.into()));
 
@@ -39,8 +53,19 @@ pub async fn run(mut handle: EngineHandle, task: String) -> bool {
     let mut streaming_text = false;
     while let Some(ev) = handle.events.recv().await {
         match ev {
-            Event::Ready { session_dir, info, .. } => {
-                let _ = writeln!(err, "{}", st.dim(&format!("one · {}/{} · session {}", info.provider, info.model, session_dir.display())));
+            Event::Ready {
+                session_dir, info, ..
+            } => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    st.dim(&format!(
+                        "one · {}/{} · session {}",
+                        info.provider,
+                        info.model,
+                        session_dir.display()
+                    ))
+                );
             }
             Event::ReasoningDelta(t) => {
                 if !streaming_reasoning {
@@ -74,18 +99,46 @@ pub async fn run(mut handle: EngineHandle, task: String) -> bool {
             }
             Event::ToolStarted { call, .. } => {
                 let title = call.description.clone().unwrap_or_default();
-                let _ = writeln!(err, "{} {}", st.color(36, "$"), st.bold(&first_line(&call.command, 200)));
+                let _ = writeln!(
+                    err,
+                    "{} {}",
+                    st.color(36, "$"),
+                    st.bold(&first_line(&call.command, 200))
+                );
                 if !title.is_empty() {
                     let _ = writeln!(err, "  {}", st.dim(&title));
                 }
             }
-            Event::ToolFinished { status, duration, truncated, .. } => {
-                let mark = if status == "exit 0" { st.color(32, "✓") } else { st.color(31, "✗") };
+            Event::ToolFinished {
+                status,
+                duration,
+                truncated,
+                ..
+            } => {
+                let mark = if status == "exit 0" {
+                    st.color(32, "✓")
+                } else {
+                    st.color(31, "✗")
+                };
                 let t = if truncated { " · truncated" } else { "" };
-                let _ = writeln!(err, "  {mark} {}", st.dim(&format!("{status} · {}{t}", one_core::bash::fmt_secs(duration))));
+                let _ = writeln!(
+                    err,
+                    "  {mark} {}",
+                    st.dim(&format!(
+                        "{status} · {}{t}",
+                        one_core::bash::fmt_secs(duration)
+                    ))
+                );
             }
             Event::ContextEdited(e) => {
-                let _ = writeln!(err, "{}", st.color(if e.accepted { 35 } else { 33 }, &format!("◆ {}", e.message)));
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    st.color(
+                        if e.accepted { 35 } else { 33 },
+                        &format!("◆ {}", e.message)
+                    )
+                );
             }
             Event::Note(n) => {
                 if !n.starts_with("[one] loaded your edited") {
@@ -97,8 +150,19 @@ pub async fn run(mut handle: EngineHandle, task: String) -> bool {
                     let _ = writeln!(err, "{}", st.dim(&m.line));
                 }
             }
-            Event::Retrying { attempt, wait, error } => {
-                let _ = writeln!(err, "{}", st.color(33, &format!("retry {attempt} in {}s: {error}", wait.as_secs())));
+            Event::Retrying {
+                attempt,
+                wait,
+                error,
+            } => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    st.color(
+                        33,
+                        &format!("retry {attempt} in {}s: {error}", wait.as_secs())
+                    )
+                );
             }
             Event::Error(e) => {
                 failed = true;

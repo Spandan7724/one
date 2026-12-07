@@ -44,7 +44,13 @@ pub struct TranscriptFile {
 
 impl TranscriptFile {
     pub fn new(path: PathBuf, history_dir: PathBuf) -> Self {
-        Self { path, history_dir, last_hash: None, last_bytes: 0, version: 0 }
+        Self {
+            path,
+            history_dir,
+            last_hash: None,
+            last_bytes: 0,
+            version: 0,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -82,7 +88,10 @@ impl TranscriptFile {
         self.last_bytes = bytes.len();
         self.version += 1;
         std::fs::create_dir_all(&self.history_dir)?;
-        write_atomic(&self.history_dir.join(format!("{:05}.jsonl", self.version)), bytes)?;
+        write_atomic(
+            &self.history_dir.join(format!("{:05}.jsonl", self.version)),
+            bytes,
+        )?;
         write_atomic(&self.history_dir.join("last_good.jsonl"), bytes)?;
         Ok(())
     }
@@ -102,7 +111,10 @@ impl TranscriptFile {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return DiskState::Missing,
             Err(e) => {
                 return DiskState::Invalid {
-                    errors: vec![LineError { line: 0, message: format!("cannot read file: {e}") }],
+                    errors: vec![LineError {
+                        line: 0,
+                        message: format!("cannot read file: {e}"),
+                    }],
                 };
             }
         };
@@ -113,12 +125,18 @@ impl TranscriptFile {
             Ok(t) => t,
             Err(e) => {
                 return DiskState::Invalid {
-                    errors: vec![LineError { line: 0, message: format!("not valid UTF-8: {e}") }],
+                    errors: vec![LineError {
+                        line: 0,
+                        message: format!("not valid UTF-8: {e}"),
+                    }],
                 };
             }
         };
         match transcript::parse(&text) {
-            Ok(items) => DiskState::Edited { items, bytes: text.len() },
+            Ok(items) => DiskState::Edited {
+                items,
+                bytes: text.len(),
+            },
             Err(errors) => DiskState::Invalid { errors },
         }
     }

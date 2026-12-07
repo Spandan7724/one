@@ -86,12 +86,20 @@ enum CallFailure {
 
 impl Engine {
     /// Start an engine on a new or resumed session.
-    pub fn spawn(cfg: EngineConfig, provider: Arc<dyn Provider>, session: Session) -> anyhow::Result<EngineHandle> {
+    pub fn spawn(
+        cfg: EngineConfig,
+        provider: Arc<dyn Provider>,
+        session: Session,
+    ) -> anyhow::Result<EngineHandle> {
         let (ev_tx, ev_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let engine = Engine::new(cfg, provider, session, ev_tx)?;
         let task = tokio::spawn(engine.run(cmd_rx));
-        Ok(EngineHandle { commands: cmd_tx, events: ev_rx, task })
+        Ok(EngineHandle {
+            commands: cmd_tx,
+            events: ev_rx,
+            task,
+        })
     }
 
     fn new(
@@ -109,7 +117,9 @@ impl Engine {
                     let (fixed, report) = transcript::repair(loaded);
                     items = fixed;
                     if let Some(d) = report.describe() {
-                        resume_note = Some(format!("[one] session resumed; repaired the transcript: {d}"));
+                        resume_note = Some(format!(
+                            "[one] session resumed; repaired the transcript: {d}"
+                        ));
                     }
                 }
                 DiskState::Invalid { errors } => {
@@ -128,7 +138,13 @@ impl Engine {
                 .into_iter()
                 .flatten()
                 .flatten()
-                .filter_map(|e| e.file_name().to_str()?.strip_suffix(".jsonl")?.parse::<u64>().ok())
+                .filter_map(|e| {
+                    e.file_name()
+                        .to_str()?
+                        .strip_suffix(".jsonl")?
+                        .parse::<u64>()
+                        .ok()
+                })
                 .max()
                 .unwrap_or(0);
             file.set_version(versions);
@@ -264,7 +280,9 @@ impl Engine {
             return;
         };
         let path = self.file.history_dir().join(format!("{v:05}.jsonl"));
-        let loaded = std::fs::read_to_string(&path).ok().and_then(|t| transcript::parse(&t).ok());
+        let loaded = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| transcript::parse(&t).ok());
         match loaded {
             Some(items) => {
                 self.items = items;
@@ -273,10 +291,14 @@ impl Engine {
                 if let Err(e) = self.write() {
                     self.emit(Event::Error(format!("undo: {e}")));
                 }
-                self.session.journal("undo", serde_json::json!({"to_version": v}));
+                self.session
+                    .journal("undo", serde_json::json!({"to_version": v}));
                 self.emit_ready();
             }
-            None => self.emit(Event::Error(format!("undo: cannot read {}", path.display()))),
+            None => self.emit(Event::Error(format!(
+                "undo: cannot read {}",
+                path.display()
+            ))),
         }
     }
 
@@ -302,7 +324,8 @@ impl Engine {
 
     fn push_note(&mut self, text: String) {
         self.push(Item::note(text.clone()));
-        self.session.journal("note", serde_json::json!({"text": text}));
+        self.session
+            .journal("note", serde_json::json!({"text": text}));
         self.emit(Event::Note(text));
     }
 
@@ -340,14 +363,19 @@ impl Engine {
                 let rejected = self.session.dir.join("transcript.rejected.jsonl");
                 let _ = std::fs::copy(self.file.path(), &rejected);
                 let detail: Vec<String> = errors.iter().take(5).map(|e| e.to_string()).collect();
-                let more = if errors.len() > 5 { format!(" (+{} more)", errors.len() - 5) } else { String::new() };
+                let more = if errors.len() > 5 {
+                    format!(" (+{} more)", errors.len() - 5)
+                } else {
+                    String::new()
+                };
                 let msg = format!(
                     "[one] your edit to transcript.jsonl was rejected: {}{more}. The previous version was \
                      restored; your edited version is saved at {}.",
                     detail.join("; "),
                     rejected.display()
                 );
-                self.session.journal("edit_rejected", serde_json::json!({"errors": detail}));
+                self.session
+                    .journal("edit_rejected", serde_json::json!({"errors": detail}));
                 self.push_note(msg.clone());
                 self.emit(Event::ContextEdited(ContextEdit {
                     accepted: false,
@@ -360,9 +388,13 @@ impl Engine {
                     message: msg,
                 }));
             }
-            DiskState::Edited { items: edited, bytes } => {
+            DiskState::Edited {
+                items: edited,
+                bytes,
+            } => {
                 let lines_after = edited.len();
-                let (mut merged, report) = transcript::repair(edited.into_iter().chain(in_flight).collect());
+                let (mut merged, report) =
+                    transcript::repair(edited.into_iter().chain(in_flight).collect());
                 for item in merged.iter_mut() {
                     if item.id().is_none() {
                         let id = self.next_id();
@@ -374,7 +406,11 @@ impl Engine {
                     self.shadow = Some(self.items.clone());
                 }
                 let tokens_before = self.session.meta.meter.context_tokens;
-                let tokens_after = self.session.meta.meter.estimate_after_edit(bytes_before, bytes);
+                let tokens_after = self
+                    .session
+                    .meta
+                    .meter
+                    .estimate_after_edit(bytes_before, bytes);
                 let mut msg = format!(
                     "[one] loaded your edited transcript ({lines_before} → {lines_after} lines, ~{} → ~{} tokens)",
                     crate::meter::fmt_tokens(tokens_before),
@@ -438,9 +474,17 @@ impl Engine {
             if self.session.meta.title.is_empty() {
                 self.session.meta.title = input.text.chars().take(80).collect();
             }
-            self.emit(Event::UserMessage { text: input.text.clone(), images: input.images.clone() });
-            self.session.journal("user", serde_json::json!({"text": input.text}));
-            self.push(Item::User { id: None, text: input.text, images: input.images });
+            self.emit(Event::UserMessage {
+                text: input.text.clone(),
+                images: input.images.clone(),
+            });
+            self.session
+                .journal("user", serde_json::json!({"text": input.text}));
+            self.push(Item::User {
+                id: None,
+                text: input.text,
+                images: input.images,
+            });
         }
         any
     }
@@ -463,7 +507,9 @@ impl Engine {
                 break;
             }
             calls_this_turn += 1;
-            self.emit(Event::CallStarted { turn: self.session.meta.meter.turns + 1 });
+            self.emit(Event::CallStarted {
+                turn: self.session.meta.meter.turns + 1,
+            });
 
             let resp = match self.call_model(&cancel).await {
                 Ok(r) => r,
@@ -487,10 +533,15 @@ impl Engine {
             let mut calls = Vec::new();
             for item in resp.items {
                 match &item {
-                    Item::Reasoning { summary, .. } => self.emit(Event::Reasoning { summary: summary.clone() }),
+                    Item::Reasoning { summary, .. } => self.emit(Event::Reasoning {
+                        summary: summary.clone(),
+                    }),
                     Item::Assistant { text, calls: c, .. } => {
                         calls.extend(c.iter().cloned());
-                        self.emit(Event::Assistant { text: text.clone(), calls: c.clone() });
+                        self.emit(Event::Assistant {
+                            text: text.clone(),
+                            calls: c.clone(),
+                        });
                     }
                     _ => {}
                 }
@@ -533,7 +584,10 @@ impl Engine {
         self.emit(Event::Idle { interrupted });
     }
 
-    async fn call_model(&mut self, cancel: &CancellationToken) -> Result<ModelResponse, CallFailure> {
+    async fn call_model(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<ModelResponse, CallFailure> {
         let mut stripped = false;
         let mut reverted = false;
         let mut attempt = 0u32;
@@ -580,8 +634,12 @@ impl Engine {
                 }
                 Err(e @ ProviderError::Rejected { .. }) => {
                     let has_reasoning = self.items.iter().any(Item::is_reasoning);
-                    self.session.journal("rejected", serde_json::json!({"error": e.to_string()}));
-                    if has_reasoning && !stripped && (e.mentions_reasoning() || self.shadow.is_none()) {
+                    self.session
+                        .journal("rejected", serde_json::json!({"error": e.to_string()}));
+                    if has_reasoning
+                        && !stripped
+                        && (e.mentions_reasoning() || self.shadow.is_none())
+                    {
                         stripped = true;
                         let n = transcript::strip_reasoning(&mut self.items);
                         if let Some(s) = self.shadow.as_mut() {
@@ -610,18 +668,30 @@ impl Engine {
                 Err(e) if e.is_retryable() && attempt < self.cfg.max_retries => {
                     attempt += 1;
                     let mut wait = self.cfg.retry_base * 2u32.pow(attempt - 1);
-                    if let ProviderError::RateLimited { retry_after_s: Some(s), .. } = &e {
+                    if let ProviderError::RateLimited {
+                        retry_after_s: Some(s),
+                        ..
+                    } = &e
+                    {
                         wait = wait.max(Duration::from_secs(*s));
                     }
-                    self.emit(Event::Retrying { attempt, wait, error: e.to_string() });
-                    self.session.journal("retry", serde_json::json!({"attempt": attempt, "error": e.to_string()}));
+                    self.emit(Event::Retrying {
+                        attempt,
+                        wait,
+                        error: e.to_string(),
+                    });
+                    self.session.journal(
+                        "retry",
+                        serde_json::json!({"attempt": attempt, "error": e.to_string()}),
+                    );
                     tokio::select! {
                         _ = tokio::time::sleep(wait) => {}
                         _ = cancel.cancelled() => return Err(CallFailure::Interrupted),
                     }
                 }
                 Err(e) => {
-                    self.session.journal("error", serde_json::json!({"error": e.to_string()}));
+                    self.session
+                        .journal("error", serde_json::json!({"error": e.to_string()}));
                     self.emit(Event::Error(e.to_string()));
                     return Err(CallFailure::Fatal);
                 }
@@ -629,30 +699,46 @@ impl Engine {
         }
     }
 
-    async fn run_call(&mut self, call: &crate::transcript::Call, cancel: &CancellationToken) -> String {
+    async fn run_call(
+        &mut self,
+        call: &crate::transcript::Call,
+        cancel: &CancellationToken,
+    ) -> String {
         if call.command.trim().is_empty() {
             return "[error: the bash call had no \"command\" argument]".into();
         }
         self.session.meta.tool_calls += 1;
         let n = self.session.meta.tool_calls;
         let output_path = self.session.outputs_dir().join(format!("{n}.txt"));
-        let timeout_s = call.timeout_s.unwrap_or(self.cfg.bash_timeout_s).clamp(1, bash::MAX_TIMEOUT_S);
+        let timeout_s = call
+            .timeout_s
+            .unwrap_or(self.cfg.bash_timeout_s)
+            .clamp(1, bash::MAX_TIMEOUT_S);
         let req = BashRequest {
             command: call.command.clone(),
             timeout: Duration::from_secs(timeout_s),
             cwd: self.cfg.cwd.clone(),
             env: vec![
                 ("ONE_SESSION".into(), self.session.dir.display().to_string()),
-                ("ONE_TRANSCRIPT".into(), self.session.transcript_path().display().to_string()),
+                (
+                    "ONE_TRANSCRIPT".into(),
+                    self.session.transcript_path().display().to_string(),
+                ),
             ],
             output_path: output_path.clone(),
             output_limit: self.cfg.output_limit,
         };
-        self.emit(Event::ToolStarted { call: call.clone(), output_path });
+        self.emit(Event::ToolStarted {
+            call: call.clone(),
+            output_path,
+        });
         let events = self.events.clone();
         let call_id = call.id.clone();
         let result = bash::run(&req, cancel, |chunk| {
-            let _ = events.send(Event::ToolOutput { call_id: call_id.clone(), chunk: chunk.to_string() });
+            let _ = events.send(Event::ToolOutput {
+                call_id: call_id.clone(),
+                chunk: chunk.to_string(),
+            });
         })
         .await;
         let (exit_code, status) = match &result.outcome {

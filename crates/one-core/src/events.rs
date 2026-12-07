@@ -15,13 +15,19 @@ pub struct UserInput {
 
 impl From<&str> for UserInput {
     fn from(s: &str) -> Self {
-        Self { text: s.into(), images: vec![] }
+        Self {
+            text: s.into(),
+            images: vec![],
+        }
     }
 }
 
 impl From<String> for UserInput {
     fn from(text: String) -> Self {
-        Self { text, images: vec![] }
+        Self {
+            text,
+            images: vec![],
+        }
     }
 }
 
@@ -40,34 +46,69 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// Sent once at start (and after undo): the full transcript and session facts.
-    Ready { session_dir: PathBuf, transcript_path: PathBuf, info: ModelInfo, items: Vec<Item> },
+    Ready {
+        session_dir: PathBuf,
+        transcript_path: PathBuf,
+        info: ModelInfo,
+        items: Vec<Item>,
+    },
     /// A user message entered the transcript.
-    UserMessage { text: String, images: Vec<ImageRef> },
+    UserMessage {
+        text: String,
+        images: Vec<ImageRef>,
+    },
     /// A message was queued while the model works.
-    Queued { text: String },
+    Queued {
+        text: String,
+    },
     /// A model call started.
-    CallStarted { turn: u64 },
+    CallStarted {
+        turn: u64,
+    },
     TextDelta(String),
     ReasoningDelta(String),
     /// The model began writing a tool call.
     ToolCallPending,
     /// A completed reasoning item.
-    Reasoning { summary: String },
+    Reasoning {
+        summary: String,
+    },
     /// A completed assistant message.
-    Assistant { text: String, calls: Vec<Call> },
-    ToolStarted { call: Call, output_path: PathBuf },
-    ToolOutput { call_id: String, chunk: String },
-    ToolFinished { call_id: String, exit_code: Option<i32>, status: String, duration: Duration, truncated: bool },
+    Assistant {
+        text: String,
+        calls: Vec<Call>,
+    },
+    ToolStarted {
+        call: Call,
+        output_path: PathBuf,
+    },
+    ToolOutput {
+        call_id: String,
+        chunk: String,
+    },
+    ToolFinished {
+        call_id: String,
+        exit_code: Option<i32>,
+        status: String,
+        duration: Duration,
+        truncated: bool,
+    },
     /// The transcript file was edited (by the model or anyone else).
     ContextEdited(ContextEdit),
     /// A harness note was added to the transcript.
     Note(String),
     Meter(MeterSnapshot),
-    Retrying { attempt: u32, wait: Duration, error: String },
+    Retrying {
+        attempt: u32,
+        wait: Duration,
+        error: String,
+    },
     Error(String),
     ModelChanged(ModelInfo),
     /// The turn is over; the engine waits for the user.
-    Idle { interrupted: bool },
+    Idle {
+        interrupted: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

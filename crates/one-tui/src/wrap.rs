@@ -30,23 +30,34 @@ pub fn wrap(line: &Line<'static>, width: usize, indent: &[Span<'static>]) -> Vec
     let mut row: Vec<Span<'static>> = Vec::new();
     let mut row_w = 0usize;
     let mut first = true;
-    let limit = |first: bool| if first { width } else { width.saturating_sub(indent_w).max(4) };
-
-    let push_row = |rows: &mut Vec<Line<'static>>, row: &mut Vec<Span<'static>>, first: &mut bool| {
-        let mut spans = if *first { vec![] } else { indent.to_vec() };
-        // Trim trailing spaces of the row.
-        if let Some(last) = row.last_mut() {
-            let t = last.content.trim_end().to_string();
-            last.content = t.into();
+    let limit = |first: bool| {
+        if first {
+            width
+        } else {
+            width.saturating_sub(indent_w).max(4)
         }
-        spans.append(row);
-        rows.push(Line::from(spans).style(line.style));
-        *first = false;
     };
+
+    let push_row =
+        |rows: &mut Vec<Line<'static>>, row: &mut Vec<Span<'static>>, first: &mut bool| {
+            let mut spans = if *first { vec![] } else { indent.to_vec() };
+            // Trim trailing spaces of the row.
+            if let Some(last) = row.last_mut() {
+                let t = last.content.trim_end().to_string();
+                last.content = t.into();
+            }
+            spans.append(row);
+            rows.push(Line::from(spans).style(line.style));
+            *first = false;
+        };
 
     for (tok, style) in tokens {
         // Leading spaces never start a continuation row.
-        let tok = if row.is_empty() && !rows.is_empty() { tok.trim_start().to_string() } else { tok };
+        let tok = if row.is_empty() && !rows.is_empty() {
+            tok.trim_start().to_string()
+        } else {
+            tok
+        };
         if tok.is_empty() {
             continue;
         }
@@ -60,7 +71,11 @@ pub fn wrap(line: &Line<'static>, width: usize, indent: &[Span<'static>]) -> Vec
             push_row(&mut rows, &mut row, &mut first);
             row_w = 0;
         }
-        let tok = if row_w == 0 && !rows.is_empty() { tok.trim_start().to_string() } else { tok };
+        let tok = if row_w == 0 && !rows.is_empty() {
+            tok.trim_start().to_string()
+        } else {
+            tok
+        };
         // A single token wider than the row: hard-break by characters.
         let mut piece = String::new();
         let mut piece_w = 0;
@@ -94,7 +109,10 @@ pub fn wrap_prefixed(
 ) -> Vec<Line<'static>> {
     let first_w: usize = first.iter().map(|s| s.content.width()).sum();
     let mut out = Vec::new();
-    for (i, mut row) in wrap(&line, width.saturating_sub(first_w), &[]).into_iter().enumerate() {
+    for (i, mut row) in wrap(&line, width.saturating_sub(first_w), &[])
+        .into_iter()
+        .enumerate()
+    {
         let mut spans = if i == 0 { first.clone() } else { rest.clone() };
         spans.append(&mut row.spans);
         row.spans = spans;
@@ -127,13 +145,19 @@ mod tests {
     use super::*;
 
     fn text(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect()
+        lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
     }
 
     #[test]
     fn wraps_words() {
         let l = Line::from("the quick brown fox jumps over the lazy dog");
-        assert_eq!(text(&wrap(&l, 15, &[])), vec!["the quick brown", "fox jumps over", "the lazy dog"]);
+        assert_eq!(
+            text(&wrap(&l, 15, &[])),
+            vec!["the quick brown", "fox jumps over", "the lazy dog"]
+        );
     }
 
     #[test]
@@ -145,7 +169,10 @@ mod tests {
 
     #[test]
     fn keeps_styles_and_empty_lines() {
-        let l = Line::from(vec![Span::styled("red ", Style::default().fg(ratatui::style::Color::Red)), Span::raw("plain")]);
+        let l = Line::from(vec![
+            Span::styled("red ", Style::default().fg(ratatui::style::Color::Red)),
+            Span::raw("plain"),
+        ]);
         let rows = wrap(&l, 40, &[]);
         assert_eq!(rows[0].spans.len(), 2);
         assert_eq!(wrap(&Line::from(""), 10, &[]).len(), 1);

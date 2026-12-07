@@ -30,8 +30,12 @@ pub fn markdown(title: &str, items: &[Item]) -> String {
             }
             Item::Reasoning { summary, .. } => {
                 if !summary.trim().is_empty() {
-                    let quoted: Vec<String> = summary.trim().lines().map(|l| format!("> {l}")).collect();
-                    out.push_str(&format!("<details><summary>Reasoning</summary>\n\n{}\n\n</details>\n\n", quoted.join("\n")));
+                    let quoted: Vec<String> =
+                        summary.trim().lines().map(|l| format!("> {l}")).collect();
+                    out.push_str(&format!(
+                        "<details><summary>Reasoning</summary>\n\n{}\n\n</details>\n\n",
+                        quoted.join("\n")
+                    ));
                 }
             }
             Item::Tool { text, .. } => {
@@ -55,7 +59,12 @@ mod tests {
 
     #[test]
     fn renders_conversation() {
-        let call = Call { id: "c".into(), command: "ls".into(), timeout_s: None, description: Some("List".into()) };
+        let call = Call {
+            id: "c".into(),
+            command: "ls".into(),
+            timeout_s: None,
+            description: Some("List".into()),
+        };
         let md = markdown(
             "t",
             &[

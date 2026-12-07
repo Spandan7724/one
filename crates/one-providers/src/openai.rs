@@ -5,7 +5,9 @@ use crate::sse;
 use async_trait::async_trait;
 use futures::StreamExt;
 use one_auth::chatgpt::ChatGptAuth;
-use one_core::{Delta, Item, ModelInfo, ModelRequest, ModelResponse, Opaque, Provider, ProviderError, Usage};
+use one_core::{
+    Delta, Item, ModelInfo, ModelRequest, ModelResponse, Opaque, Provider, ProviderError, Usage,
+};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,7 +32,14 @@ pub struct OpenAiResponses {
 }
 
 impl OpenAiResponses {
-    pub fn new(info: ModelInfo, base_url: &str, auth: OpenAiAuth, effort: Option<String>, reasoning_summary: bool, reasoning: bool) -> Self {
+    pub fn new(
+        info: ModelInfo,
+        base_url: &str,
+        auth: OpenAiAuth,
+        effort: Option<String>,
+        reasoning_summary: bool,
+        reasoning: bool,
+    ) -> Self {
         Self {
             info,
             base_url: base_url.trim_end_matches('/').to_string(),
@@ -78,7 +87,11 @@ impl OpenAiResponses {
         match &self.auth {
             OpenAiAuth::ApiKey(k) => Ok(k.clone()),
             OpenAiAuth::ChatGpt(a) => {
-                let r = if force_refresh { a.force_refresh().await } else { a.access_token().await };
+                let r = if force_refresh {
+                    a.force_refresh().await
+                } else {
+                    a.access_token().await
+                };
                 r.map_err(|e| ProviderError::Auth(e.to_string()))
             }
         }
@@ -116,10 +129,14 @@ impl OpenAiResponses {
 fn explain(e: ProviderError) -> ProviderError {
     let hint = |m: &str| -> Option<&'static str> {
         if m.contains("subscription_sharing_usage_limit_exceeded") {
-            Some("ChatGPT plan usage limit reached (shared across apps); wait for it to reset or use an API key")
+            Some(
+                "ChatGPT plan usage limit reached (shared across apps); wait for it to reset or use an API key",
+            )
         } else if m.contains("subscription_sharing_user_not_eligible") {
             Some("this ChatGPT account is not eligible for plan usage in other apps")
-        } else if m.contains("chatpass_v2_scope_not_authorized") || m.contains("subscription_sharing_invalid_user") {
+        } else if m.contains("chatpass_v2_scope_not_authorized")
+            || m.contains("subscription_sharing_invalid_user")
+        {
             Some("plan usage was not authorized; run `one login chatgpt` again")
         } else {
             None
@@ -175,19 +192,27 @@ pub fn build_input(items: &[Item]) -> Vec<Value> {
                     }));
                 }
             }
-            Item::Reasoning { summary, opaque, .. } => {
+            Item::Reasoning {
+                summary, opaque, ..
+            } => {
                 // Only blobs from this API family can be sent back; others are skipped.
-                let Some(o) = opaque.as_ref().filter(|o| o.provider == OPAQUE_PROVIDER) else { continue };
+                let Some(o) = opaque.as_ref().filter(|o| o.provider == OPAQUE_PROVIDER) else {
+                    continue;
+                };
                 let Some(enc) = o.data.as_str() else { continue };
                 let summary: Vec<Value> = if summary.is_empty() {
                     vec![]
                 } else {
                     vec![json!({"type": "summary_text", "text": summary})]
                 };
-                out.push(json!({"type": "reasoning", "summary": summary, "encrypted_content": enc}));
+                out.push(
+                    json!({"type": "reasoning", "summary": summary, "encrypted_content": enc}),
+                );
             }
             Item::Tool { call_id, text, .. } => {
-                out.push(json!({"type": "function_call_output", "call_id": call_id, "output": text}));
+                out.push(
+                    json!({"type": "function_call_output", "call_id": call_id, "output": text}),
+                );
             }
             Item::Note { text, .. } => {
                 out.push(json!({"role": "developer", "content": text}));
@@ -211,11 +236,18 @@ pub struct StreamState {
 
 impl StreamState {
     pub fn new(model: &str) -> Self {
-        Self { model: model.into(), ..Default::default() }
+        Self {
+            model: model.into(),
+            ..Default::default()
+        }
     }
 
     /// Handle one event. Returns an error for failure events.
-    pub fn handle(&mut self, ev: &Value, on_delta: &mut (dyn FnMut(Delta) + Send)) -> Result<(), ProviderError> {
+    pub fn handle(
+        &mut self,
+        ev: &Value,
+        on_delta: &mut (dyn FnMut(Delta) + Send),
+    ) -> Result<(), ProviderError> {
         let ty = ev.get("type").and_then(Value::as_str).unwrap_or("");
         match ty {
             "response.output_text.delta" => {
@@ -237,21 +269,32 @@ impl StreamState {
             "response.output_item.added" => {
                 let item = &ev["item"];
                 if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                    let id = item.get("call_id").and_then(Value::as_str).unwrap_or_default();
+                    let id = item
+                        .get("call_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     on_delta(Delta::CallStarted { id: id.to_string() });
                 }
             }
             "response.function_call_arguments.delta" => {
                 if let Some(d) = ev.get("delta").and_then(Value::as_str) {
-                    let id = ev.get("item_id").and_then(Value::as_str).unwrap_or_default();
-                    on_delta(Delta::CallArgs { id: id.to_string(), fragment: d.to_string() });
+                    let id = ev
+                        .get("item_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    on_delta(Delta::CallArgs {
+                        id: id.to_string(),
+                        fragment: d.to_string(),
+                    });
                 }
             }
             "response.output_item.done" => self.add_output_item(&ev["item"]),
             "response.completed" | "response.incomplete" => {
                 let resp = &ev["response"];
                 // If no per-item events arrived, take the items from the final response.
-                if self.reasoning.is_empty() && self.text.is_empty() && self.calls.is_empty()
+                if self.reasoning.is_empty()
+                    && self.text.is_empty()
+                    && self.calls.is_empty()
                     && let Some(output) = resp.get("output").and_then(Value::as_array)
                 {
                     for item in output {
@@ -260,11 +303,14 @@ impl StreamState {
                 }
                 self.usage = parse_usage(&resp["usage"]);
                 if ty == "response.incomplete" {
-                    let reason = resp["incomplete_details"]["reason"].as_str().unwrap_or("unknown");
+                    let reason = resp["incomplete_details"]["reason"]
+                        .as_str()
+                        .unwrap_or("unknown");
                     if !self.text.is_empty() {
                         self.text.push('\n');
                     }
-                    self.text.push_str(&format!("[response incomplete: {reason}]"));
+                    self.text
+                        .push_str(&format!("[response incomplete: {reason}]"));
                 }
                 self.done = true;
             }
@@ -282,15 +328,24 @@ impl StreamState {
         match item.get("type").and_then(Value::as_str) {
             Some("message") => {
                 for part in item["content"].as_array().into_iter().flatten() {
-                    let t = part.get("text").or_else(|| part.get("refusal")).and_then(Value::as_str);
+                    let t = part
+                        .get("text")
+                        .or_else(|| part.get("refusal"))
+                        .and_then(Value::as_str);
                     if let Some(t) = t {
                         self.text.push_str(t);
                     }
                 }
             }
             Some("function_call") => {
-                let id = item.get("call_id").and_then(Value::as_str).unwrap_or_default();
-                let args = item.get("arguments").and_then(Value::as_str).unwrap_or("{}");
+                let id = item
+                    .get("call_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let args = item
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("{}");
                 self.calls.push(call_from_arguments(id, args));
             }
             Some("reasoning") => {
@@ -300,13 +355,20 @@ impl StreamState {
                     .flatten()
                     .filter_map(|s| s.get("text").and_then(Value::as_str))
                     .collect();
-                let opaque = item.get("encrypted_content").and_then(Value::as_str).map(|enc| Opaque {
-                    provider: OPAQUE_PROVIDER.into(),
-                    model: self.model.clone(),
-                    data: Value::String(enc.to_string()),
-                });
+                let opaque = item
+                    .get("encrypted_content")
+                    .and_then(Value::as_str)
+                    .map(|enc| Opaque {
+                        provider: OPAQUE_PROVIDER.into(),
+                        model: self.model.clone(),
+                        data: Value::String(enc.to_string()),
+                    });
                 if opaque.is_some() || !summary.is_empty() {
-                    self.reasoning.push(Item::Reasoning { id: None, summary: summary.join("\n\n"), opaque });
+                    self.reasoning.push(Item::Reasoning {
+                        id: None,
+                        summary: summary.join("\n\n"),
+                        opaque,
+                    });
                 }
             }
             _ => {}
@@ -322,20 +384,37 @@ impl StreamState {
         if !self.text.is_empty() || !self.calls.is_empty() {
             items.push(Item::assistant(self.text, self.calls));
         }
-        ModelResponse { items, usage: self.usage }
+        ModelResponse {
+            items,
+            usage: self.usage,
+        }
     }
 }
 
 fn failure(err: &Value) -> ProviderError {
     let code = err.get("code").and_then(Value::as_str).unwrap_or("");
-    let message = err.get("message").and_then(Value::as_str).unwrap_or("response failed");
-    let msg = if code.is_empty() { message.to_string() } else { format!("{message} ({code})") };
+    let message = err
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("response failed");
+    let msg = if code.is_empty() {
+        message.to_string()
+    } else {
+        format!("{message} ({code})")
+    };
     match code {
-        "rate_limit_exceeded" => ProviderError::RateLimited { message: msg, retry_after_s: None },
+        "rate_limit_exceeded" => ProviderError::RateLimited {
+            message: msg,
+            retry_after_s: None,
+        },
         "server_error" | "server_is_overloaded" | "slow_down" => ProviderError::Transient(msg),
-        "invalid_prompt" | "context_length_exceeded" | "invalid_request_error" => ProviderError::Rejected { message: msg },
+        "invalid_prompt" | "context_length_exceeded" | "invalid_request_error" => {
+            ProviderError::Rejected { message: msg }
+        }
         c if c.starts_with("subscription_sharing") => explain(ProviderError::Other(msg)),
-        _ if err.get("type").and_then(Value::as_str) == Some("invalid_request_error") => ProviderError::Rejected { message: msg },
+        _ if err.get("type").and_then(Value::as_str) == Some("invalid_request_error") => {
+            ProviderError::Rejected { message: msg }
+        }
         _ => ProviderError::Other(msg),
     }
 }
@@ -385,14 +464,18 @@ impl Provider for OpenAiResponses {
             if ev.data == "[DONE]" {
                 break;
             }
-            let Ok(v) = serde_json::from_str::<Value>(&ev.data) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
+                continue;
+            };
             state.handle(&v, on_delta)?;
             if state.is_done() {
                 break;
             }
         }
         if !state.is_done() {
-            return Err(ProviderError::Transient("the stream ended before the response completed".into()));
+            return Err(ProviderError::Transient(
+                "the stream ended before the response completed".into(),
+            ));
         }
         Ok(state.finish())
     }
@@ -400,7 +483,10 @@ impl Provider for OpenAiResponses {
 
 fn is_reasoning_param_error(message: &str) -> bool {
     let m = message.to_lowercase();
-    (m.contains("reasoning.effort") || m.contains("reasoning.summary") || m.contains("'reasoning'") || m.contains("reasoning is not supported"))
+    (m.contains("reasoning.effort")
+        || m.contains("reasoning.summary")
+        || m.contains("'reasoning'")
+        || m.contains("reasoning is not supported"))
         && (m.contains("unsupported") || m.contains("not supported"))
 }
 
@@ -425,13 +511,28 @@ pub async fn list_plan_models(base_url: &str, token: &str) -> anyhow::Result<Vec
 }
 
 pub fn parse_plan_models(v: &Value) -> Vec<PlanModel> {
-    let list = v.get("models").or_else(|| v.get("data")).and_then(Value::as_array);
+    let list = v
+        .get("models")
+        .or_else(|| v.get("data"))
+        .and_then(Value::as_array);
     list.into_iter()
         .flatten()
-        .filter(|m| m.get("visibility").and_then(Value::as_str).is_none_or(|v| v == "list"))
+        .filter(|m| {
+            m.get("visibility")
+                .and_then(Value::as_str)
+                .is_none_or(|v| v == "list")
+        })
         .filter_map(|m| {
-            let slug = m.get("slug").or_else(|| m.get("id")).and_then(Value::as_str)?.to_string();
-            let display_name = m.get("display_name").and_then(Value::as_str).unwrap_or(&slug).to_string();
+            let slug = m
+                .get("slug")
+                .or_else(|| m.get("id"))
+                .and_then(Value::as_str)?
+                .to_string();
+            let display_name = m
+                .get("display_name")
+                .and_then(Value::as_str)
+                .unwrap_or(&slug)
+                .to_string();
             Some(PlanModel { slug, display_name })
         })
         .collect()
@@ -443,8 +544,21 @@ mod tests {
     use one_core::{Call, ImageRef, ToolSpec};
 
     fn provider() -> OpenAiResponses {
-        let info = ModelInfo { provider: "openai".into(), model: "gpt-test".into(), context_window: None, pricing: None, plan: false };
-        OpenAiResponses::new(info, "https://api.openai.com/v1/", OpenAiAuth::ApiKey("k".into()), Some("high".into()), true, true)
+        let info = ModelInfo {
+            provider: "openai".into(),
+            model: "gpt-test".into(),
+            context_window: None,
+            pricing: None,
+            plan: false,
+        };
+        OpenAiResponses::new(
+            info,
+            "https://api.openai.com/v1/",
+            OpenAiAuth::ApiKey("k".into()),
+            Some("high".into()),
+            true,
+            true,
+        )
     }
 
     fn tool() -> ToolSpec {
@@ -453,25 +567,43 @@ mod tests {
 
     #[test]
     fn request_body() {
-        let call = Call { id: "c1".into(), command: "ls".into(), timeout_s: Some(5), description: None };
+        let call = Call {
+            id: "c1".into(),
+            command: "ls".into(),
+            timeout_s: Some(5),
+            description: None,
+        };
         let items = vec![
             Item::user("hi"),
             Item::Reasoning {
                 id: Some(2),
                 summary: "plan".into(),
-                opaque: Some(Opaque { provider: "openai".into(), model: "gpt-test".into(), data: json!("ENC") }),
+                opaque: Some(Opaque {
+                    provider: "openai".into(),
+                    model: "gpt-test".into(),
+                    data: json!("ENC"),
+                }),
             },
             Item::Reasoning {
                 id: Some(3),
                 summary: "other".into(),
-                opaque: Some(Opaque { provider: "anthropic".into(), model: "c".into(), data: json!("SIG") }),
+                opaque: Some(Opaque {
+                    provider: "anthropic".into(),
+                    model: "c".into(),
+                    data: json!("SIG"),
+                }),
             },
             Item::assistant("looking", vec![call]),
             Item::tool("c1", "a\n[exit 0, 0.1s]"),
             Item::note("[one] turn 1"),
         ];
         let t = tool();
-        let req = ModelRequest { system: "SYS", items: &items, session_id: "sess", tool: &t };
+        let req = ModelRequest {
+            system: "SYS",
+            items: &items,
+            session_id: "sess",
+            tool: &t,
+        };
         let body = provider().build_body(&req);
         assert_eq!(body["model"], "gpt-test");
         assert_eq!(body["instructions"], "SYS");
@@ -479,7 +611,10 @@ mod tests {
         assert_eq!(body["stream"], true);
         assert_eq!(body["prompt_cache_key"], "sess");
         assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
-        assert_eq!(body["reasoning"], json!({"effort": "high", "summary": "auto"}));
+        assert_eq!(
+            body["reasoning"],
+            json!({"effort": "high", "summary": "auto"})
+        );
         assert_eq!(body["tools"][0]["name"], "bash");
         assert_eq!(body["tools"][0]["type"], "function");
         let input = body["input"].as_array().unwrap();
@@ -501,10 +636,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x.png");
         std::fs::write(&p, b"\x89PNGdata").unwrap();
-        let items = vec![Item::User { id: None, text: "see".into(), images: vec![ImageRef { path: p.display().to_string() }] }];
+        let items = vec![Item::User {
+            id: None,
+            text: "see".into(),
+            images: vec![ImageRef {
+                path: p.display().to_string(),
+            }],
+        }];
         let input = build_input(&items);
         assert_eq!(input[0]["content"][1]["type"], "input_image");
-        assert!(input[0]["content"][1]["image_url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        assert!(
+            input[0]["content"][1]["image_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
     }
 
     #[test]
@@ -512,7 +658,12 @@ mod tests {
         let p = provider();
         p.reasoning_param.store(false, Ordering::Relaxed);
         let t = tool();
-        let body = p.build_body(&ModelRequest { system: "", items: &[], session_id: "s", tool: &t });
+        let body = p.build_body(&ModelRequest {
+            system: "",
+            items: &[],
+            session_id: "s",
+            tool: &t,
+        });
         assert!(body.get("reasoning").is_none());
         assert!(body.get("include").is_none());
     }
@@ -540,8 +691,13 @@ mod tests {
         let resp = resp.unwrap();
         assert_eq!(resp.items.len(), 2);
         match &resp.items[0] {
-            Item::Reasoning { summary, opaque, .. } => {
-                assert_eq!(summary, "**Inspecting files**\n\nI will list the directory.");
+            Item::Reasoning {
+                summary, opaque, ..
+            } => {
+                assert_eq!(
+                    summary,
+                    "**Inspecting files**\n\nI will list the directory."
+                );
                 let o = opaque.as_ref().unwrap();
                 assert_eq!(o.provider, "openai");
                 assert_eq!(o.data, json!("gAAAAB-encrypted"));
@@ -557,17 +713,32 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(resp.usage, Usage { input_tokens: 1200, cached_tokens: 1024, cache_write_tokens: 0, output_tokens: 80, reasoning_tokens: 40 });
+        assert_eq!(
+            resp.usage,
+            Usage {
+                input_tokens: 1200,
+                cached_tokens: 1024,
+                cache_write_tokens: 0,
+                output_tokens: 80,
+                reasoning_tokens: 40
+            }
+        );
         assert!(deltas.contains(&Delta::Text("Let me ".into())));
         assert!(deltas.contains(&Delta::Reasoning("\n\n".into())));
-        assert!(deltas.iter().any(|d| matches!(d, Delta::CallStarted { id } if id == "call_abc")));
+        assert!(
+            deltas
+                .iter()
+                .any(|d| matches!(d, Delta::CallStarted { id } if id == "call_abc"))
+        );
     }
 
     #[test]
     fn parses_failed_stream() {
         let (resp, _) = run_fixture(include_str!("../fixtures/openai_responses_failed.sse"));
         match resp {
-            Err(ProviderError::RateLimited { message, .. }) => assert!(message.contains("Rate limit")),
+            Err(ProviderError::RateLimited { message, .. }) => {
+                assert!(message.contains("Rate limit"))
+            }
             other => panic!("{other:?}"),
         }
     }
@@ -578,12 +749,22 @@ mod tests {
             {"slug":"gpt-a","display_name":"GPT A","visibility":"list"},
             {"slug":"gpt-hidden","display_name":"H","visibility":"hide"}
         ]});
-        assert_eq!(parse_plan_models(&v), vec![PlanModel { slug: "gpt-a".into(), display_name: "GPT A".into() }]);
+        assert_eq!(
+            parse_plan_models(&v),
+            vec![PlanModel {
+                slug: "gpt-a".into(),
+                display_name: "GPT A".into()
+            }]
+        );
     }
 
     #[test]
     fn reasoning_param_errors() {
-        assert!(is_reasoning_param_error("Unsupported parameter: 'reasoning.effort' is not supported with this model."));
-        assert!(!is_reasoning_param_error("Invalid encrypted content for reasoning item"));
+        assert!(is_reasoning_param_error(
+            "Unsupported parameter: 'reasoning.effort' is not supported with this model."
+        ));
+        assert!(!is_reasoning_param_error(
+            "Invalid encrypted content for reasoning item"
+        ));
     }
 }

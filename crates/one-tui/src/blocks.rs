@@ -17,7 +17,10 @@ const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 pub enum ToolStatus {
     Pending,
     Running,
-    Done { exit_code: Option<i32>, status: String },
+    Done {
+        exit_code: Option<i32>,
+        status: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,9 +32,16 @@ pub enum NoteLevel {
 
 #[derive(Debug, Clone)]
 pub enum Kind {
-    User { text: String, images: usize },
-    Assistant { text: String },
-    Reasoning { text: String },
+    User {
+        text: String,
+        images: usize,
+    },
+    Assistant {
+        text: String,
+    },
+    Reasoning {
+        text: String,
+    },
     Tool {
         call: Call,
         output: String,
@@ -42,7 +52,10 @@ pub enum Kind {
         output_path: Option<std::path::PathBuf>,
     },
     Edit(ContextEdit),
-    Note { text: String, level: NoteLevel },
+    Note {
+        text: String,
+        level: NoteLevel,
+    },
 }
 
 /// (width, version, expanded, lines)
@@ -65,11 +78,20 @@ pub struct RenderCtx {
 
 impl Block {
     pub fn new(kind: Kind) -> Self {
-        Self { kind, streaming: false, expanded: false, version: 0, cache: RefCell::new(None) }
+        Self {
+            kind,
+            streaming: false,
+            expanded: false,
+            version: 0,
+            cache: RefCell::new(None),
+        }
     }
 
     pub fn streaming(kind: Kind) -> Self {
-        Self { streaming: true, ..Self::new(kind) }
+        Self {
+            streaming: true,
+            ..Self::new(kind)
+        }
     }
 
     /// Mark changed (invalidates the render cache).
@@ -100,12 +122,21 @@ impl Block {
     }
 
     pub fn is_running_tool(&self) -> bool {
-        matches!(&self.kind, Kind::Tool { status: ToolStatus::Running, .. })
+        matches!(
+            &self.kind,
+            Kind::Tool {
+                status: ToolStatus::Running,
+                ..
+            }
+        )
     }
 
     /// Can a click toggle this block?
     pub fn is_expandable(&self) -> bool {
-        matches!(self.kind, Kind::Tool { .. } | Kind::Reasoning { .. } | Kind::Edit(_))
+        matches!(
+            self.kind,
+            Kind::Tool { .. } | Kind::Reasoning { .. } | Kind::Edit(_)
+        )
     }
 
     pub fn lines(&self, width: usize, ctx: &RenderCtx) -> Vec<Line<'static>> {
@@ -139,10 +170,17 @@ impl Block {
                 let bar = Span::styled(th.user_bar, th.user_bar());
                 let mut body: Vec<Line<'static>> = Vec::new();
                 for l in text.lines() {
-                    body.extend(wrap(&Line::from(Span::styled(l.to_string(), th.user())), width.saturating_sub(3), &[]));
+                    body.extend(wrap(
+                        &Line::from(Span::styled(l.to_string(), th.user())),
+                        width.saturating_sub(3),
+                        &[],
+                    ));
                 }
                 if *images > 0 {
-                    body.push(Line::from(Span::styled(format!("[{images} image(s)]"), th.dim().bg(th.user_bg))));
+                    body.push(Line::from(Span::styled(
+                        format!("[{images} image(s)]"),
+                        th.dim().bg(th.user_bg),
+                    )));
                 }
                 if body.is_empty() {
                     body.push(Line::from(""));
@@ -159,7 +197,10 @@ impl Block {
             }
             Kind::Assistant { text } => {
                 let mut lines = markdown::render(text, width);
-                while lines.last().is_some_and(|l| l.spans.iter().all(|s| s.content.trim().is_empty())) {
+                while lines
+                    .last()
+                    .is_some_and(|l| l.spans.iter().all(|s| s.content.trim().is_empty()))
+                {
                     lines.pop();
                 }
                 if self.streaming && lines.is_empty() {
@@ -170,13 +211,29 @@ impl Block {
             Kind::Reasoning { text } => {
                 let mut out = vec![Line::from(vec![
                     Span::styled(th.reasoning_icon, th.dim()),
-                    Span::styled(if self.streaming { "Thinking" } else { "Thought" }, th.reasoning()),
+                    Span::styled(
+                        if self.streaming {
+                            "Thinking"
+                        } else {
+                            "Thought"
+                        },
+                        th.reasoning(),
+                    ),
                 ])];
                 let indent = vec![Span::raw("  ")];
                 let mut body = Vec::new();
-                for l in text.trim().lines().filter(|l| expanded || !l.trim().is_empty()) {
+                for l in text
+                    .trim()
+                    .lines()
+                    .filter(|l| expanded || !l.trim().is_empty())
+                {
                     body.extend(wrap_prefixed(
-                        Line::from(Span::styled(l.trim_start_matches("**").trim_end_matches("**").to_string(), th.reasoning())),
+                        Line::from(Span::styled(
+                            l.trim_start_matches("**")
+                                .trim_end_matches("**")
+                                .to_string(),
+                            th.reasoning(),
+                        )),
                         width,
                         indent.clone(),
                         indent.clone(),
@@ -185,22 +242,40 @@ impl Block {
                 if !expanded && body.len() > th.reasoning_preview_lines {
                     // While streaming show the newest lines; afterwards the first ones.
                     let n = th.reasoning_preview_lines;
-                    body = if self.streaming { body.split_off(body.len() - n) } else { body.into_iter().take(n).collect() };
+                    body = if self.streaming {
+                        body.split_off(body.len() - n)
+                    } else {
+                        body.into_iter().take(n).collect()
+                    };
                     if let Some(last) = body.last_mut() {
-                        last.spans.push(Span::styled(format!(" {}", th.folded), th.dim()));
+                        last.spans
+                            .push(Span::styled(format!(" {}", th.folded), th.dim()));
                     }
                 }
                 out.extend(body);
                 out
             }
-            Kind::Tool { call, output, status, started, duration, truncated, .. } => {
+            Kind::Tool {
+                call,
+                output,
+                status,
+                started,
+                duration,
+                truncated,
+                ..
+            } => {
                 let (icon, icon_style) = match status {
                     ToolStatus::Pending => (th.tool_pending.to_string(), th.dim()),
                     ToolStatus::Running => {
                         let frames = th.tool_running;
-                        (frames[(ctx.tick as usize) % frames.len()].to_string(), th.accent())
+                        (
+                            frames[(ctx.tick as usize) % frames.len()].to_string(),
+                            th.accent(),
+                        )
                     }
-                    ToolStatus::Done { exit_code: Some(0), .. } => (th.tool_ok.to_string(), th.ok()),
+                    ToolStatus::Done {
+                        exit_code: Some(0), ..
+                    } => (th.tool_ok.to_string(), th.ok()),
                     ToolStatus::Done { .. } => (th.tool_err.to_string(), th.err()),
                 };
                 let elapsed = match (duration, started) {
@@ -224,11 +299,17 @@ impl Block {
                 }
                 let first_cmd_line = call.command.lines().next().unwrap_or("").to_string();
                 let title = call.description.clone().filter(|d| !d.trim().is_empty());
-                let head_text = title.clone().unwrap_or_else(|| format!("$ {first_cmd_line}"));
+                let head_text = title
+                    .clone()
+                    .unwrap_or_else(|| format!("$ {first_cmd_line}"));
                 let avail = width.saturating_sub(icon.width() + 1 + right.width() + 2);
                 let head = truncate(&head_text, avail);
                 let pad = width.saturating_sub(icon.width() + 1 + head.width() + right.width());
-                let head_style = if title.is_some() { th.tool_title() } else { th.tool_command() };
+                let head_style = if title.is_some() {
+                    th.tool_title()
+                } else {
+                    th.tool_command()
+                };
                 let mut out = vec![Line::from(vec![
                     Span::styled(icon, icon_style),
                     Span::raw(" "),
@@ -248,12 +329,19 @@ impl Block {
                         }
                         out.push(Line::from(vec![
                             Span::raw("  "),
-                            Span::styled(truncate(&text, width.saturating_sub(2)), th.tool_command()),
+                            Span::styled(
+                                truncate(&text, width.saturating_sub(2)),
+                                th.tool_command(),
+                            ),
                         ]));
                     }
                 }
                 let lines: Vec<&str> = output.lines().collect();
-                let keep = if expanded { th.tool_expanded_lines } else { th.tool_preview_lines };
+                let keep = if expanded {
+                    th.tool_expanded_lines
+                } else {
+                    th.tool_preview_lines
+                };
                 let skip = lines.len().saturating_sub(keep);
                 if skip > 0 {
                     out.push(Line::from(vec![
@@ -273,14 +361,21 @@ impl Block {
                     } else {
                         out.push(Line::from(vec![
                             gutter.clone(),
-                            Span::styled(truncate(&clean, width.saturating_sub(th.tool_gutter.width())), th.tool_output()),
+                            Span::styled(
+                                truncate(&clean, width.saturating_sub(th.tool_gutter.width())),
+                                th.tool_output(),
+                            ),
                         ]));
                     }
                 }
                 out
             }
             Kind::Edit(e) => {
-                let (icon, style) = if e.accepted { (th.edit_icon, th.edit()) } else { (th.edit_rejected_icon, th.warn()) };
+                let (icon, style) = if e.accepted {
+                    (th.edit_icon, th.edit())
+                } else {
+                    (th.edit_rejected_icon, th.warn())
+                };
                 let summary = if e.accepted {
                     format!(
                         "Context edited{}{} → {} lines{}~{} → ~{} tokens",
@@ -321,8 +416,17 @@ impl Block {
                 };
                 let mut out = Vec::new();
                 for (i, l) in text.lines().enumerate() {
-                    let first = if i == 0 { vec![Span::styled(icon, style)] } else { vec![Span::raw("  ")] };
-                    out.extend(wrap_prefixed(Line::from(Span::styled(l.to_string(), style)), width, first, vec![Span::raw("  ")]));
+                    let first = if i == 0 {
+                        vec![Span::styled(icon, style)]
+                    } else {
+                        vec![Span::raw("  ")]
+                    };
+                    out.extend(wrap_prefixed(
+                        Line::from(Span::styled(l.to_string(), style)),
+                        width,
+                        first,
+                        vec![Span::raw("  ")],
+                    ));
                 }
                 out
             }
@@ -376,20 +480,40 @@ mod tests {
     use super::*;
 
     fn plain(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect()
+        lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect()
     }
 
     fn ctx() -> RenderCtx {
-        RenderCtx { tick: 0, show_reasoning: false, expand_tools: false }
+        RenderCtx {
+            tick: 0,
+            show_reasoning: false,
+            expand_tools: false,
+        }
     }
 
     #[test]
     fn tool_block_preview_and_expand() {
-        let call = Call { id: "c".into(), command: "seq 10".into(), timeout_s: None, description: Some("Count".into()) };
+        let call = Call {
+            id: "c".into(),
+            command: "seq 10".into(),
+            timeout_s: None,
+            description: Some("Count".into()),
+        };
         let mut b = Block::new(Kind::Tool {
             call,
             output: (1..=10).map(|i| format!("{i}\n")).collect(),
-            status: ToolStatus::Done { exit_code: Some(0), status: "exit 0".into() },
+            status: ToolStatus::Done {
+                exit_code: Some(0),
+                status: "exit 0".into(),
+            },
             started: None,
             duration: Some(Duration::from_millis(1200)),
             truncated: false,
@@ -409,7 +533,10 @@ mod tests {
 
     #[test]
     fn user_block_is_padded() {
-        let b = Block::new(Kind::User { text: "hi".into(), images: 0 });
+        let b = Block::new(Kind::User {
+            text: "hi".into(),
+            images: 0,
+        });
         let p = plain(&b.lines(20, &ctx()));
         assert_eq!(p[0].width(), 20);
     }

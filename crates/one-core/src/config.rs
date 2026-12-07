@@ -59,7 +59,9 @@ impl Config {
     pub fn load() -> anyhow::Result<Self> {
         let path = Paths::get().config_dir.join("config.toml");
         match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
+            Ok(text) => {
+                toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
         }
@@ -83,7 +85,11 @@ impl Paths {
     pub fn get() -> Self {
         if let Ok(home) = std::env::var("ONE_HOME") {
             let h = PathBuf::from(home);
-            return Self { config_dir: h.join("config"), data_dir: h.join("data"), cache_dir: h.join("cache") };
+            return Self {
+                config_dir: h.join("config"),
+                data_dir: h.join("data"),
+                cache_dir: h.join("cache"),
+            };
         }
         let d = directories::ProjectDirs::from("", "", "one");
         match d {
@@ -94,7 +100,11 @@ impl Paths {
             },
             None => {
                 let h = PathBuf::from(".one");
-                Self { config_dir: h.join("config"), data_dir: h.join("data"), cache_dir: h.join("cache") }
+                Self {
+                    config_dir: h.join("config"),
+                    data_dir: h.join("data"),
+                    cache_dir: h.join("cache"),
+                }
             }
         }
     }

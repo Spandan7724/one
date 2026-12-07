@@ -18,7 +18,10 @@ impl Pkce {
     pub fn new() -> Self {
         let verifier = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 48]>());
         let challenge = challenge(&verifier);
-        Self { verifier, challenge }
+        Self {
+            verifier,
+            challenge,
+        }
     }
 }
 

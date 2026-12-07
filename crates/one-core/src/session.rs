@@ -34,7 +34,12 @@ pub struct Session {
 
 impl Session {
     /// Create a new session directory under `sessions_dir`.
-    pub fn create(sessions_dir: &Path, cwd: &Path, provider: &str, model: &str) -> std::io::Result<Self> {
+    pub fn create(
+        sessions_dir: &Path,
+        cwd: &Path,
+        provider: &str,
+        model: &str,
+    ) -> std::io::Result<Self> {
         let now = chrono::Utc::now();
         let suffix: u32 = rand::random::<u32>() & 0xffff;
         let id = format!("{}-{suffix:04x}", now.format("%Y%m%d-%H%M%S"));
@@ -60,7 +65,10 @@ impl Session {
     pub fn open(dir: &Path) -> anyhow::Result<Self> {
         let text = std::fs::read_to_string(dir.join("meta.json"))?;
         let meta: Meta = serde_json::from_str(&text)?;
-        Ok(Self { dir: dir.to_path_buf(), meta })
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            meta,
+        })
     }
 
     pub fn transcript_path(&self) -> PathBuf {
@@ -76,13 +84,21 @@ impl Session {
     pub fn save_meta(&self) -> std::io::Result<()> {
         let mut m = self.meta.clone();
         m.updated = chrono::Utc::now();
-        write_atomic(&self.dir.join("meta.json"), serde_json::to_string_pretty(&m)?.as_bytes())
+        write_atomic(
+            &self.dir.join("meta.json"),
+            serde_json::to_string_pretty(&m)?.as_bytes(),
+        )
     }
 
     /// Append one event to `journal.jsonl` (best effort).
     pub fn journal(&self, kind: &str, data: serde_json::Value) {
-        let line = serde_json::json!({"t": chrono::Utc::now().to_rfc3339(), "kind": kind, "data": data});
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("journal.jsonl")) {
+        let line =
+            serde_json::json!({"t": chrono::Utc::now().to_rfc3339(), "kind": kind, "data": data});
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("journal.jsonl"))
+        {
             let _ = writeln!(f, "{line}");
         }
     }

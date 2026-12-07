@@ -152,13 +152,17 @@ impl Theme {
         Style::default().fg(self.edit)
     }
     pub fn heading(&self) -> Style {
-        Style::default().fg(self.accent).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(self.accent)
+            .add_modifier(Modifier::BOLD)
     }
     pub fn inline_code(&self) -> Style {
         Style::default().fg(self.accent2)
     }
     pub fn link(&self) -> Style {
-        Style::default().fg(self.accent).add_modifier(Modifier::UNDERLINED)
+        Style::default()
+            .fg(self.accent)
+            .add_modifier(Modifier::UNDERLINED)
     }
     pub fn border(&self) -> Style {
         Style::default().fg(self.faint)
@@ -167,7 +171,9 @@ impl Theme {
         Style::default().fg(self.dim)
     }
     pub fn selected(&self) -> Style {
-        Style::default().bg(self.selection_bg).add_modifier(Modifier::BOLD)
+        Style::default()
+            .bg(self.selection_bg)
+            .add_modifier(Modifier::BOLD)
     }
     pub fn diff_add(&self) -> Style {
         Style::default().fg(self.ok)

@@ -60,7 +60,10 @@ impl Meter {
 
     /// `[one] turn 14 · context 48.2k / 200k · in 310k (92% cached) · out 12k · $0.84 · 6m12s`
     pub fn line(&self, info: &ModelInfo) -> String {
-        let window = info.context_window.map(|w| format!(" / {}", fmt_tokens(w))).unwrap_or_default();
+        let window = info
+            .context_window
+            .map(|w| format!(" / {}", fmt_tokens(w)))
+            .unwrap_or_default();
         let approx = if self.context_estimated { "~" } else { "" };
         let cached = (self.cached_tokens * 100)
             .checked_div(self.input_tokens)
@@ -91,7 +94,11 @@ pub fn fmt_tokens(n: u64) -> String {
         10_000..1_000_000 => format!("{}k", (n as f64 / 1e3).round() as u64),
         _ => {
             let m = n as f64 / 1e6;
-            if m.fract().abs() < 0.05 { format!("{}M", m.round() as u64) } else { format!("{m:.1}M") }
+            if m.fract().abs() < 0.05 {
+                format!("{}M", m.round() as u64)
+            } else {
+                format!("{m:.1}M")
+            }
         }
     }
 }
@@ -115,7 +122,12 @@ mod tests {
             provider: "x".into(),
             model: "m".into(),
             context_window: Some(200_000),
-            pricing: Some(Pricing { input: 3.0, output: 15.0, cache_read: Some(0.3), cache_write: None }),
+            pricing: Some(Pricing {
+                input: 3.0,
+                output: 15.0,
+                cache_read: Some(0.3),
+                cache_write: None,
+            }),
             plan,
         }
     }
@@ -123,7 +135,12 @@ mod tests {
     #[test]
     fn formats_like_the_design() {
         let mut m = Meter::default();
-        let u = Usage { input_tokens: 48_000, cached_tokens: 44_160, output_tokens: 200, ..Default::default() };
+        let u = Usage {
+            input_tokens: 48_000,
+            cached_tokens: 44_160,
+            output_tokens: 200,
+            ..Default::default()
+        };
         m.record_call(&u, &info(false));
         m.add_elapsed(Duration::from_secs(372));
         assert_eq!(
@@ -135,7 +152,10 @@ mod tests {
 
     #[test]
     fn estimate_scales_by_bytes() {
-        let mut m = Meter { context_tokens: 40_000, ..Default::default() };
+        let mut m = Meter {
+            context_tokens: 40_000,
+            ..Default::default()
+        };
         assert_eq!(m.estimate_after_edit(1000, 250), 10_000);
         assert!(m.line(&info(false)).contains("context ~10k"));
     }

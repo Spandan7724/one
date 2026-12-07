@@ -69,7 +69,10 @@ impl SseParser {
             self.event = None;
             return None;
         }
-        let ev = SseEvent { event: self.event.take(), data: self.data.join("\n") };
+        let ev = SseEvent {
+            event: self.event.take(),
+            data: self.data.join("\n"),
+        };
         self.data.clear();
         Some(ev)
     }
@@ -82,7 +85,12 @@ where
     B: AsRef<[u8]>,
 {
     futures::stream::unfold(
-        (bytes, SseParser::default(), std::collections::VecDeque::new(), false),
+        (
+            bytes,
+            SseParser::default(),
+            std::collections::VecDeque::new(),
+            false,
+        ),
         |(mut bytes, mut parser, mut pending, mut done)| async move {
             loop {
                 if let Some(ev) = pending.pop_front() {
@@ -114,8 +122,20 @@ mod tests {
         let mut evs = p.push(b"event: a\ndata: {\"x\"");
         assert!(evs.is_empty());
         evs.extend(p.push(b":1}\n\n: comment\ndata: one\r\ndata: two\r\n\r\n"));
-        assert_eq!(evs[0], SseEvent { event: Some("a".into()), data: "{\"x\":1}".into() });
-        assert_eq!(evs[1], SseEvent { event: None, data: "one\ntwo".into() });
+        assert_eq!(
+            evs[0],
+            SseEvent {
+                event: Some("a".into()),
+                data: "{\"x\":1}".into()
+            }
+        );
+        assert_eq!(
+            evs[1],
+            SseEvent {
+                event: None,
+                data: "one\ntwo".into()
+            }
+        );
     }
 
     #[test]

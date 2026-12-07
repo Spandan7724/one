@@ -15,5 +15,8 @@ pub mod transcript;
 
 pub use engine::{Engine, EngineConfig, EngineHandle};
 pub use events::{Command, ContextEdit, Event, UserInput};
-pub use provider::{Delta, ModelInfo, ModelRequest, ModelResponse, Pricing, Provider, ProviderError, ToolSpec, Usage};
+pub use provider::{
+    Delta, ModelInfo, ModelRequest, ModelResponse, Pricing, Provider, ProviderError, ToolSpec,
+    Usage,
+};
 pub use transcript::{Call, ImageRef, Item, Opaque};

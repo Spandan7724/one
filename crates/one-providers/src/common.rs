@@ -21,9 +21,18 @@ pub fn call_from_arguments(id: &str, arguments: &str) -> Call {
 pub fn call_from_value(id: &str, v: &Value) -> Call {
     Call {
         id: id.to_string(),
-        command: v.get("command").and_then(Value::as_str).unwrap_or_default().to_string(),
-        timeout_s: v.get("timeout_s").and_then(|t| t.as_u64().or_else(|| t.as_f64().map(|f| f as u64))),
-        description: v.get("description").and_then(Value::as_str).map(String::from),
+        command: v
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        timeout_s: v
+            .get("timeout_s")
+            .and_then(|t| t.as_u64().or_else(|| t.as_f64().map(|f| f as u64))),
+        description: v
+            .get("description")
+            .and_then(Value::as_str)
+            .map(String::from),
     }
 }
 
@@ -43,14 +52,22 @@ pub fn call_arguments(call: &Call) -> Value {
 /// Load an image referenced by path as (mime type, base64 data).
 pub fn load_image(path: &str) -> Result<(String, String), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let mime = match std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+    let mime = match std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .as_deref()
+    {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         _ => sniff_mime(&bytes).ok_or_else(|| format!("{path}: unsupported image type"))?,
     };
-    Ok((mime.to_string(), base64::engine::general_purpose::STANDARD.encode(bytes)))
+    Ok((
+        mime.to_string(),
+        base64::engine::general_purpose::STANDARD.encode(bytes),
+    ))
 }
 
 fn sniff_mime(b: &[u8]) -> Option<&'static str> {
@@ -73,7 +90,11 @@ pub fn error_message(body: &str) -> String {
         Ok(v) => v,
         Err(_) => return body.chars().take(500).collect(),
     };
-    let v = if let Value::Array(a) = &v { a.first().cloned().unwrap_or(Value::Null) } else { v };
+    let v = if let Value::Array(a) = &v {
+        a.first().cloned().unwrap_or(Value::Null)
+    } else {
+        v
+    };
     let err = v.get("error").unwrap_or(&v);
     let msg = err
         .get("message")
@@ -84,7 +105,11 @@ pub fn error_message(body: &str) -> String {
         .unwrap_or_else(|| body.chars().take(500).collect());
     let code = err
         .get("code")
-        .and_then(|c| c.as_str().map(String::from).or_else(|| c.as_i64().map(|n| n.to_string())))
+        .and_then(|c| {
+            c.as_str()
+                .map(String::from)
+                .or_else(|| c.as_i64().map(|n| n.to_string()))
+        })
         .or_else(|| err.get("type").and_then(Value::as_str).map(String::from));
     match code {
         Some(c) if !msg.contains(&c) => format!("{msg} ({c})"),
@@ -102,10 +127,17 @@ pub fn classify_http(status: u16, body: &str, retry_after: Option<u64>) -> Provi
         429 => {
             // Quota exhaustion is not worth retrying.
             let m = message.to_lowercase();
-            if m.contains("quota") || m.contains("usage_limit") || m.contains("usage limit") || m.contains("billing") {
+            if m.contains("quota")
+                || m.contains("usage_limit")
+                || m.contains("usage limit")
+                || m.contains("billing")
+            {
                 ProviderError::Other(format!("usage limit reached: {message}"))
             } else {
-                ProviderError::RateLimited { message, retry_after_s: retry_after }
+                ProviderError::RateLimited {
+                    message,
+                    retry_after_s: retry_after,
+                }
             }
         }
         500..=599 => ProviderError::Transient(format!("HTTP {status}: {message}")),
@@ -114,7 +146,11 @@ pub fn classify_http(status: u16, body: &str, retry_after: Option<u64>) -> Provi
 }
 
 pub fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<u64> {
-    headers.get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<f64>().ok()).map(|f| f.ceil() as u64)
+    headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .map(|f| f.ceil() as u64)
 }
 
 pub fn network_error(e: reqwest::Error) -> ProviderError {
@@ -127,10 +163,16 @@ mod tests {
 
     #[test]
     fn arguments_roundtrip() {
-        let c = call_from_arguments("c1", r#"{"command":"ls -la","timeout_s":30,"description":"List"}"#);
+        let c = call_from_arguments(
+            "c1",
+            r#"{"command":"ls -la","timeout_s":30,"description":"List"}"#,
+        );
         assert_eq!(c.command, "ls -la");
         assert_eq!(c.timeout_s, Some(30));
-        assert_eq!(call_arguments(&c), serde_json::json!({"command":"ls -la","timeout_s":30,"description":"List"}));
+        assert_eq!(
+            call_arguments(&c),
+            serde_json::json!({"command":"ls -la","timeout_s":30,"description":"List"})
+        );
         assert_eq!(call_from_arguments("c2", "{bad").command, "");
     }
 
@@ -142,12 +184,28 @@ mod tests {
         );
         assert_eq!(error_message(r#"{"detail":"nope"}"#), "nope");
         assert_eq!(error_message("plain"), "plain");
-        assert!(matches!(classify_http(400, "{}", None), ProviderError::Rejected { .. }));
-        assert!(matches!(classify_http(503, "x", None), ProviderError::Transient(_)));
         assert!(matches!(
-            classify_http(429, r#"{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"limit"}}"#, None),
+            classify_http(400, "{}", None),
+            ProviderError::Rejected { .. }
+        ));
+        assert!(matches!(
+            classify_http(503, "x", None),
+            ProviderError::Transient(_)
+        ));
+        assert!(matches!(
+            classify_http(
+                429,
+                r#"{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"limit"}}"#,
+                None
+            ),
             ProviderError::Other(_)
         ));
-        assert!(matches!(classify_http(429, "slow down", Some(3)), ProviderError::RateLimited { retry_after_s: Some(3), .. }));
+        assert!(matches!(
+            classify_http(429, "slow down", Some(3)),
+            ProviderError::RateLimited {
+                retry_after_s: Some(3),
+                ..
+            }
+        ));
     }
 }

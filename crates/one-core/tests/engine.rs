@@ -21,9 +21,18 @@ fn start_with(provider: MockProvider, setup: impl FnOnce(&Session)) -> Harness {
     setup(&session);
     let transcript = session.transcript_path();
     let provider = Arc::new(provider);
-    let cfg = EngineConfig { cwd: work, retry_base: Duration::from_millis(1), ..Default::default() };
+    let cfg = EngineConfig {
+        cwd: work,
+        retry_base: Duration::from_millis(1),
+        ..Default::default()
+    };
     let handle = Engine::spawn(cfg, provider.clone(), session).unwrap();
-    Harness { _dir: dir, handle, provider, transcript }
+    Harness {
+        _dir: dir,
+        handle,
+        provider,
+        transcript,
+    }
 }
 
 fn start(steps: Vec<Step>) -> Harness {
@@ -32,7 +41,10 @@ fn start(steps: Vec<Step>) -> Harness {
 
 impl Harness {
     fn send(&self, text: &str) {
-        self.handle.commands.send(Command::Send(text.into())).unwrap();
+        self.handle
+            .commands
+            .send(Command::Send(text.into()))
+            .unwrap();
     }
 
     /// Collect events until the turn goes idle.
@@ -66,12 +78,19 @@ fn texts(items: &[Item]) -> Vec<String> {
         .map(|i| match i {
             Item::User { text, .. } => format!("user:{text}"),
             Item::Assistant { text, calls, .. } => {
-                format!("assistant:{text}{}", if calls.is_empty() { "" } else { "+call" })
+                format!(
+                    "assistant:{text}{}",
+                    if calls.is_empty() { "" } else { "+call" }
+                )
             }
             Item::Reasoning { summary, .. } => format!("reasoning:{summary}"),
             Item::Tool { text, .. } => format!("tool:{}", text.lines().next().unwrap_or("")),
             Item::Note { text, .. } => {
-                if text.starts_with("[one] turn") { "meter".into() } else { format!("note:{text}") }
+                if text.starts_with("[one] turn") {
+                    "meter".into()
+                } else {
+                    format!("note:{text}")
+                }
             }
         })
         .collect()
@@ -82,10 +101,23 @@ async fn basic_turn_runs_bash_and_writes_transcript() {
     let mut h = start(vec![mock::bash("c1", "echo hello"), mock::reply("done")]);
     h.send("say hello");
     let events = h.until_idle().await;
-    assert!(events.iter().any(|e| matches!(e, Event::ToolFinished { exit_code: Some(0), .. })));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        Event::ToolFinished {
+            exit_code: Some(0),
+            ..
+        }
+    )));
     assert_eq!(
         texts(&h.file_items()),
-        vec!["user:say hello", "assistant:+call", "tool:hello", "meter", "assistant:done", "meter"]
+        vec![
+            "user:say hello",
+            "assistant:+call",
+            "tool:hello",
+            "meter",
+            "assistant:done",
+            "meter"
+        ]
     );
     // Second call sees the tool result.
     assert!(texts(&h.request(1)).contains(&"tool:hello".to_string()));
@@ -98,14 +130,21 @@ async fn mid_turn_edit_is_adopted_and_in_flight_items_reappended() {
     let mut h = start(vec![
         mock::reply("first answer"),
         // The model deletes the first exchange from its own transcript, then looks again.
-        mock::bash("c1", r#"sed -i '/first/d' "$ONE_TRANSCRIPT" && wc -l < "$ONE_TRANSCRIPT""#),
+        mock::bash(
+            "c1",
+            r#"sed -i '/first/d' "$ONE_TRANSCRIPT" && wc -l < "$ONE_TRANSCRIPT""#,
+        ),
         mock::reply("done"),
     ]);
     h.send("first question");
     h.until_idle().await;
     h.send("second question");
     let events = h.until_idle().await;
-    assert!(events.iter().any(|e| matches!(e, Event::ContextEdited(c) if c.accepted)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::ContextEdited(c) if c.accepted))
+    );
 
     let seen = texts(&h.request(2));
     assert!(!seen.iter().any(|t| t.contains("first")), "{seen:?}");
@@ -113,24 +152,45 @@ async fn mid_turn_edit_is_adopted_and_in_flight_items_reappended() {
     // The in-flight call and its result survived the edit, in order, followed by the note.
     let call_pos = seen.iter().position(|t| t == "assistant:+call").unwrap();
     assert!(seen[call_pos + 1].starts_with("tool:"));
-    assert!(seen[call_pos + 2].starts_with("note:[one] loaded your edited transcript"), "{seen:?}");
+    assert!(
+        seen[call_pos + 2].starts_with("note:[one] loaded your edited transcript"),
+        "{seen:?}"
+    );
 }
 
 #[tokio::test]
 async fn invalid_edit_is_rejected_with_a_note() {
-    let mut h = start(vec![mock::bash("c1", r#"echo 'not json' >> "$ONE_TRANSCRIPT""#), mock::reply("ok")]);
+    let mut h = start(vec![
+        mock::bash("c1", r#"echo 'not json' >> "$ONE_TRANSCRIPT""#),
+        mock::reply("ok"),
+    ]);
     h.send("break it");
     let events = h.until_idle().await;
-    assert!(events.iter().any(|e| matches!(e, Event::ContextEdited(c) if !c.accepted)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::ContextEdited(c) if !c.accepted))
+    );
     let seen = texts(&h.request(1));
-    let note = seen.iter().find(|t| t.contains("rejected")).expect("rejection note");
+    let note = seen
+        .iter()
+        .find(|t| t.contains("rejected"))
+        .expect("rejection note");
     assert!(note.contains("line 2"), "{note}");
-    assert!(h.file_items().iter().all(|i| !matches!(i, Item::User { text, .. } if text == "not json")));
+    assert!(
+        h.file_items()
+            .iter()
+            .all(|i| !matches!(i, Item::User { text, .. } if text == "not json"))
+    );
 }
 
 #[tokio::test]
 async fn api_rejection_of_edit_reverts_to_last_good() {
-    let reject: Step = Box::new(|_| Err(ProviderError::Rejected { message: "invalid input[0]".into() }));
+    let reject: Step = Box::new(|_| {
+        Err(ProviderError::Rejected {
+            message: "invalid input[0]".into(),
+        })
+    });
     let mut h = start(vec![
         mock::reply("a1"),
         mock::bash("c1", r#"sed -i '/a1/d' "$ONE_TRANSCRIPT""#),
@@ -142,21 +202,42 @@ async fn api_rejection_of_edit_reverts_to_last_good() {
     h.send("q2");
     h.until_idle().await;
     let retried = texts(&h.request(3));
-    assert!(retried.contains(&"assistant:a1".to_string()), "revert restores the deleted line: {retried:?}");
-    assert!(retried.iter().any(|t| t.contains("rejected your edited transcript")));
-    assert!(!retried.iter().any(|t| t.contains("loaded your edited")), "{retried:?}");
-    assert!(retried.contains(&"assistant:+call".to_string()), "in-flight items kept: {retried:?}");
+    assert!(
+        retried.contains(&"assistant:a1".to_string()),
+        "revert restores the deleted line: {retried:?}"
+    );
+    assert!(
+        retried
+            .iter()
+            .any(|t| t.contains("rejected your edited transcript"))
+    );
+    assert!(
+        !retried.iter().any(|t| t.contains("loaded your edited")),
+        "{retried:?}"
+    );
+    assert!(
+        retried.contains(&"assistant:+call".to_string()),
+        "in-flight items kept: {retried:?}"
+    );
 }
 
 #[tokio::test]
 async fn reasoning_rejection_strips_reasoning_and_retries() {
     let with_reasoning: Step = Box::new(|_| {
         Ok(mock::response(vec![
-            Item::Reasoning { id: None, summary: "hmm".into(), opaque: None },
+            Item::Reasoning {
+                id: None,
+                summary: "hmm".into(),
+                opaque: None,
+            },
             Item::assistant("a1", vec![]),
         ]))
     });
-    let reject: Step = Box::new(|_| Err(ProviderError::Rejected { message: "encrypted content could not be verified".into() }));
+    let reject: Step = Box::new(|_| {
+        Err(ProviderError::Rejected {
+            message: "encrypted content could not be verified".into(),
+        })
+    });
     let mut h = start(vec![with_reasoning, reject, mock::reply("ok")]);
     h.send("q1");
     h.until_idle().await;
@@ -165,7 +246,11 @@ async fn reasoning_rejection_strips_reasoning_and_retries() {
     assert!(texts(&h.request(1)).contains(&"reasoning:hmm".to_string()));
     let retried = texts(&h.request(2));
     assert!(!retried.iter().any(|t| t.starts_with("reasoning:")));
-    assert!(retried.iter().any(|t| t.contains("removed 1 reasoning line")));
+    assert!(
+        retried
+            .iter()
+            .any(|t| t.contains("removed 1 reasoning line"))
+    );
 }
 
 #[tokio::test]
@@ -174,8 +259,16 @@ async fn transient_errors_are_retried() {
     let mut h = start(vec![fail, mock::reply("ok")]);
     h.send("q");
     let events = h.until_idle().await;
-    assert!(events.iter().any(|e| matches!(e, Event::Retrying { attempt: 1, .. })));
-    assert!(events.iter().any(|e| matches!(e, Event::Assistant { text, .. } if text == "ok")));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Retrying { attempt: 1, .. }))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Assistant { text, .. } if text == "ok"))
+    );
 }
 
 #[tokio::test]
@@ -189,7 +282,10 @@ async fn interrupt_stops_a_running_command() {
     }
     h.handle.commands.send(Command::Interrupt).unwrap();
     let events = h.until_idle().await;
-    assert!(matches!(events.last(), Some(Event::Idle { interrupted: true })));
+    assert!(matches!(
+        events.last(),
+        Some(Event::Idle { interrupted: true })
+    ));
     let items = texts(&h.file_items());
     assert!(items.iter().any(|t| t.starts_with("tool:")));
     assert_eq!(items.last().unwrap(), "note:[one] interrupted by the user");
@@ -210,7 +306,14 @@ async fn interrupt_during_stream_keeps_partial_text() {
     h.handle.commands.send(Command::Interrupt).unwrap();
     h.until_idle().await;
     let items = texts(&h.file_items());
-    assert_eq!(items, vec!["user:go", "assistant:thinking…", "note:[one] interrupted by the user"]);
+    assert_eq!(
+        items,
+        vec![
+            "user:go",
+            "assistant:thinking…",
+            "note:[one] interrupted by the user"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -263,8 +366,15 @@ async fn resume_repairs_crashed_turn() {
 async fn max_turns_stops_the_loop() {
     let dir = tempfile::tempdir().unwrap();
     let session = Session::create(dir.path(), dir.path(), "mock", "mock-1").unwrap();
-    let provider = Arc::new(MockProvider::new(vec![mock::bash("c1", "true"), mock::bash("c2", "true")]));
-    let cfg = EngineConfig { cwd: dir.path().into(), max_turns: Some(1), ..Default::default() };
+    let provider = Arc::new(MockProvider::new(vec![
+        mock::bash("c1", "true"),
+        mock::bash("c2", "true"),
+    ]));
+    let cfg = EngineConfig {
+        cwd: dir.path().into(),
+        max_turns: Some(1),
+        ..Default::default()
+    };
     let mut handle = Engine::spawn(cfg, provider.clone(), session).unwrap();
     handle.commands.send(Command::Send("go".into())).unwrap();
     loop {

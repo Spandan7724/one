@@ -13,7 +13,11 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "one", version, about = "A terminal coding agent: one tool (bash), a transcript the model owns.")]
+#[command(
+    name = "one",
+    version,
+    about = "A terminal coding agent: one tool (bash), a transcript the model owns."
+)]
 struct Cli {
     /// Run headless with this task: progress to stderr, the final reply to stdout.
     #[arg(short = 'p', long = "prompt")]
@@ -85,18 +89,31 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     let session_dir = find_session(&cwd, cli.continue_last, cli.resume.as_deref())?;
     // On resume, default to the session's provider/model unless overridden.
     let resumed = session_dir.as_ref().map(|d| Session::open(d)).transpose()?;
-    let provider_flag = cli.provider.clone().or_else(|| resumed.as_ref().map(|s| s.meta.provider.clone()));
+    let provider_flag = cli
+        .provider
+        .clone()
+        .or_else(|| resumed.as_ref().map(|s| s.meta.provider.clone()));
     let model_flag = cli.model.clone().or_else(|| {
-        resumed.as_ref().filter(|s| cli.provider.is_none() || cli.provider.as_deref() == Some(&s.meta.provider)).map(|s| s.meta.model.clone())
+        resumed
+            .as_ref()
+            .filter(|s| cli.provider.is_none() || cli.provider.as_deref() == Some(&s.meta.provider))
+            .map(|s| s.meta.model.clone())
     });
 
-    let catalog = std::sync::Arc::new(if cli.demo { models::Catalog::default() } else { models::load().await });
+    let catalog = std::sync::Arc::new(if cli.demo {
+        models::Catalog::default()
+    } else {
+        models::load().await
+    });
     let provider: std::sync::Arc<dyn one_core::Provider> = if cli.demo {
         std::sync::Arc::new(demo::DemoProvider::new())
     } else {
         one_providers::build(
             &cfg,
-            BuildOptions { provider: provider_flag.as_deref(), model: model_flag.as_deref() },
+            BuildOptions {
+                provider: provider_flag.as_deref(),
+                model: model_flag.as_deref(),
+            },
             &catalog,
         )
         .await?
@@ -104,7 +121,12 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     let info = provider.info();
     let session = match resumed {
         Some(s) => s,
-        None => Session::create(&Paths::get().sessions_dir(), &cwd, &info.provider, &info.model)?,
+        None => Session::create(
+            &Paths::get().sessions_dir(),
+            &cwd,
+            &info.provider,
+            &info.model,
+        )?,
     };
     let engine_cfg = EngineConfig {
         cwd: session.meta.cwd.clone(),
@@ -125,7 +147,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
 
     match cli.prompt {
         Some(task) => {
-            let task = if task == "-" { std::io::read_to_string(std::io::stdin())? } else { task };
+            let task = if task == "-" {
+                std::io::read_to_string(std::io::stdin())?
+            } else {
+                task
+            };
             let ok = headless::run(handle, task).await;
             if !ok {
                 std::process::exit(1);
@@ -136,14 +162,24 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     }
 }
 
-fn find_session(cwd: &std::path::Path, continue_last: bool, resume: Option<&str>) -> anyhow::Result<Option<PathBuf>> {
+fn find_session(
+    cwd: &std::path::Path,
+    continue_last: bool,
+    resume: Option<&str>,
+) -> anyhow::Result<Option<PathBuf>> {
     let dir = Paths::get().sessions_dir();
     if let Some(id) = resume {
-        let matches: Vec<_> = Session::list(&dir).into_iter().filter(|m| m.id.starts_with(id)).collect();
+        let matches: Vec<_> = Session::list(&dir)
+            .into_iter()
+            .filter(|m| m.id.starts_with(id))
+            .collect();
         return match matches.as_slice() {
             [m] => Ok(Some(dir.join(&m.id))),
             [] => anyhow::bail!("no session matches `{id}`"),
-            _ => anyhow::bail!("`{id}` matches {} sessions; use more of the id", matches.len()),
+            _ => anyhow::bail!(
+                "`{id}` matches {} sessions; use more of the id",
+                matches.len()
+            ),
         };
     }
     if continue_last {
@@ -169,11 +205,22 @@ async fn login(provider: &str) -> anyhow::Result<()> {
     }
     let specs = one_providers::all_specs(&Config::load()?);
     let spec = specs.iter().find(|s| s.id == provider).ok_or_else(|| {
-        anyhow::anyhow!("unknown provider `{provider}` (known: {})", specs.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", "))
+        anyhow::anyhow!(
+            "unknown provider `{provider}` (known: {})",
+            specs
+                .iter()
+                .map(|s| s.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     })?;
     eprint!("API key for {}: ", spec.name);
     std::io::stderr().flush()?;
-    let key = if std::io::stdin().is_terminal() { read_secret()? } else { read_line()? };
+    let key = if std::io::stdin().is_terminal() {
+        read_secret()?
+    } else {
+        read_line()?
+    };
     if key.trim().is_empty() {
         anyhow::bail!("no key entered");
     }
@@ -190,7 +237,12 @@ fn read_line() -> anyhow::Result<String> {
 
 /// Read a line without echo (stty), restoring the terminal afterwards.
 fn read_secret() -> anyhow::Result<String> {
-    let stty = |arg: &str| std::process::Command::new("stty").arg(arg).stdin(std::process::Stdio::inherit()).status();
+    let stty = |arg: &str| {
+        std::process::Command::new("stty")
+            .arg(arg)
+            .stdin(std::process::Stdio::inherit())
+            .status()
+    };
     let _ = stty("-echo");
     let r = read_line();
     let _ = stty("echo");
@@ -205,7 +257,14 @@ async fn logout(provider: &str) -> anyhow::Result<()> {
     } else {
         store.remove_api_key(provider)?
     };
-    eprintln!("{}", if removed { "Signed out." } else { "Nothing to remove." });
+    eprintln!(
+        "{}",
+        if removed {
+            "Signed out."
+        } else {
+            "Nothing to remove."
+        }
+    );
     Ok(())
 }
 
@@ -217,19 +276,37 @@ async fn list_models(cfg: &Config, provider: Option<&str>) -> anyhow::Result<()>
         .or_else(|| cfg.provider.clone())
         .or_else(|| one_providers::default_provider(&specs, &store))
         .unwrap_or_else(|| "openai".into());
-    let spec = specs.iter().find(|s| s.id == id).ok_or_else(|| anyhow::anyhow!("unknown provider `{id}`"))?;
+    let spec = specs
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| anyhow::anyhow!("unknown provider `{id}`"))?;
     let catalog = models::load().await;
     if spec.auth == one_providers::AuthKind::ChatGpt {
-        let token = one_auth::chatgpt::ChatGptAuth::new(store).access_token().await?;
+        let token = one_auth::chatgpt::ChatGptAuth::new(store)
+            .access_token()
+            .await?;
         for m in one_providers::openai::list_plan_models(&spec.base_url, &token).await? {
-            let ctx = catalog.find(&spec.catalog_id, &m.slug).and_then(|e| e.context_window());
-            println!("{:<32} {:<28} {}", m.slug, m.display_name, ctx.map(one_core::meter::fmt_tokens).unwrap_or_default());
+            let ctx = catalog
+                .find(&spec.catalog_id, &m.slug)
+                .and_then(|e| e.context_window());
+            println!(
+                "{:<32} {:<28} {}",
+                m.slug,
+                m.display_name,
+                ctx.map(one_core::meter::fmt_tokens).unwrap_or_default()
+            );
         }
         return Ok(());
     }
     for m in catalog.tool_models(&spec.catalog_id) {
-        let ctx = m.context_window().map(one_core::meter::fmt_tokens).unwrap_or_default();
-        let price = m.cost.map(|c| format!("${}/{} per M", c.input, c.output)).unwrap_or_default();
+        let ctx = m
+            .context_window()
+            .map(one_core::meter::fmt_tokens)
+            .unwrap_or_default();
+        let price = m
+            .cost
+            .map(|c| format!("${}/{} per M", c.input, c.output))
+            .unwrap_or_default();
         println!("{:<40} {:>6}  {}", m.id, ctx, price);
     }
     Ok(())
@@ -244,7 +321,9 @@ fn list_sessions(all: bool) -> anyhow::Result<()> {
         println!(
             "{}  {}  {:<24}  {}",
             m.id,
-            m.updated.with_timezone(&chrono_local()).format("%Y-%m-%d %H:%M"),
+            m.updated
+                .with_timezone(&chrono_local())
+                .format("%Y-%m-%d %H:%M"),
             format!("{}/{}", m.provider, m.model),
             m.title.lines().next().unwrap_or("")
         );

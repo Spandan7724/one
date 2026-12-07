@@ -39,7 +39,8 @@ impl AuthStore {
     pub fn load(&self) -> anyhow::Result<AuthFile> {
         match std::fs::read_to_string(&self.path) {
             Ok(t) if t.trim().is_empty() => Ok(AuthFile::default()),
-            Ok(t) => serde_json::from_str(&t).map_err(|e| anyhow::anyhow!("{}: {e}", self.path.display())),
+            Ok(t) => serde_json::from_str(&t)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", self.path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(AuthFile::default()),
             Err(e) => Err(anyhow::anyhow!("{}: {e}", self.path.display())),
         }
@@ -64,7 +65,10 @@ impl AuthStore {
     }
 
     /// Load, modify, save — under an exclusive lock so concurrent `one` processes don't race.
-    pub fn update<T>(&self, f: impl FnOnce(&mut AuthFile) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    pub fn update<T>(
+        &self,
+        f: impl FnOnce(&mut AuthFile) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
         let _lock = self.lock()?;
         let mut file = self.load()?;
         let out = f(&mut file)?;
@@ -78,14 +82,22 @@ impl AuthStore {
         if let Some(dir) = lock_path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(lock_path)?;
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(lock_path)?;
         f.lock()?;
         Ok(f)
     }
 
     /// The API key for a provider: environment variable first, then auth.json.
     pub fn api_key(&self, provider: &str, env_var: Option<&str>) -> Option<String> {
-        if let Some(v) = env_var.and_then(|v| std::env::var(v).ok()).filter(|v| !v.trim().is_empty()) {
+        if let Some(v) = env_var
+            .and_then(|v| std::env::var(v).ok())
+            .filter(|v| !v.trim().is_empty())
+        {
             return Some(v);
         }
         self.load().ok()?.keys.get(provider).cloned()
@@ -105,7 +117,9 @@ impl AuthStore {
     /// The stable host id, created on first use (UUIDv4 URN, one of the documented formats).
     pub fn host_id(&self) -> anyhow::Result<String> {
         self.update(|f| {
-            Ok(f.host_id.get_or_insert_with(|| format!("urn:uuid:{}", uuid::Uuid::new_v4())).clone())
+            Ok(f.host_id
+                .get_or_insert_with(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()))
+                .clone())
         })
     }
 }

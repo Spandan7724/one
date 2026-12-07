@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"parts":[{"text":"Plan: list files.","thought":true}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":1500,"cachedContentTokenCount":1024,"totalTokenCount":1510},"modelVersion":"gemini-x"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"Listing."}],"role":"model"},"index":0}],"modelVersion":"gemini-x"}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"fc_1","name":"bash","args":{"command":"ls -la"}},"thoughtSignature":"CsQBsig"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1500,"cachedContentTokenCount":1024,"candidatesTokenCount":40,"thoughtsTokenCount":30,"totalTokenCount":1570},"modelVersion":"gemini-x"}
+

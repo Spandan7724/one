@@ -15,8 +15,9 @@ pub mod wrap;
 use app::{Action, App, Picker, PickerItem, PickerKind};
 use blocks::NoteLevel;
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event as TermEvent,
-    EventStream, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event as TermEvent, EventStream, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use futures::StreamExt;
@@ -43,13 +44,24 @@ pub struct SessionChoice {
 /// What the TUI needs from the outside world. Futures are `'static` so they can run in the background.
 pub trait Host: Send + Sync + 'static {
     /// Start a new session with the given provider (or the current default).
-    fn new_session(&self, provider: Option<Arc<dyn Provider>>) -> BoxFuture<'static, anyhow::Result<EngineHandle>>;
+    fn new_session(
+        &self,
+        provider: Option<Arc<dyn Provider>>,
+    ) -> BoxFuture<'static, anyhow::Result<EngineHandle>>;
     fn resume(&self, id: String) -> BoxFuture<'static, anyhow::Result<EngineHandle>>;
     fn sessions(&self) -> Vec<SessionChoice>;
     fn models(&self) -> BoxFuture<'static, anyhow::Result<Vec<ModelChoice>>>;
-    fn provider(&self, provider: String, model: String) -> BoxFuture<'static, anyhow::Result<Arc<dyn Provider>>>;
+    fn provider(
+        &self,
+        provider: String,
+        model: String,
+    ) -> BoxFuture<'static, anyhow::Result<Arc<dyn Provider>>>;
     /// `args` is "chatgpt" or "<provider> <key>". Progress messages go to `progress`.
-    fn login(&self, args: String, progress: mpsc::UnboundedSender<String>) -> BoxFuture<'static, anyhow::Result<String>>;
+    fn login(
+        &self,
+        args: String,
+        progress: mpsc::UnboundedSender<String>,
+    ) -> BoxFuture<'static, anyhow::Result<String>>;
     /// Write a markdown export of a session directory; returns the path.
     fn export(&self, session_dir: std::path::PathBuf) -> anyhow::Result<std::path::PathBuf>;
 }
@@ -69,7 +81,10 @@ pub async fn run(handle: EngineHandle, host: Arc<dyn Host>) -> anyhow::Result<()
     let _ = execute!(out, EnableMouseCapture, EnableBracketedPaste);
     // Pushed unconditionally: querying support blocks for a timeout on terminals that never answer
     // (e.g. tmux), and terminals without the protocol ignore the sequence. It makes shift+enter work.
-    let _ = execute!(out, PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
+    let _ = execute!(
+        out,
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
     let result = event_loop(&mut terminal, handle, host).await;
     let _ = execute!(out, PopKeyboardEnhancementFlags);
     let _ = execute!(out, DisableMouseCapture, DisableBracketedPaste);
@@ -77,8 +92,16 @@ pub async fn run(handle: EngineHandle, host: Arc<dyn Host>) -> anyhow::Result<()
     result
 }
 
-async fn event_loop(terminal: &mut ratatui::DefaultTerminal, handle: EngineHandle, host: Arc<dyn Host>) -> anyhow::Result<()> {
-    let EngineHandle { commands, events, task } = handle;
+async fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    handle: EngineHandle,
+    host: Arc<dyn Host>,
+) -> anyhow::Result<()> {
+    let EngineHandle {
+        commands,
+        events,
+        task,
+    } = handle;
     let mut engine_events = events;
     let mut engine_task = task;
     let mut app = App::new(commands);
@@ -143,23 +166,45 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, handle: EngineHandl
                         });
                     }
                     Bg::Models(Ok(list)) => {
-                        let current = app.info.as_ref().map(|i| format!("{}/{}", i.provider, i.model));
+                        let current = app
+                            .info
+                            .as_ref()
+                            .map(|i| format!("{}/{}", i.provider, i.model));
                         let items: Vec<PickerItem> = list
                             .into_iter()
                             .map(|m| {
                                 let value = format!("{}/{}", m.provider, m.model);
-                                let mark = if Some(&value) == current.as_ref() { " (current)" } else { "" };
-                                PickerItem { label: value.clone(), detail: format!("{}{mark}", m.detail), value }
+                                let mark = if Some(&value) == current.as_ref() {
+                                    " (current)"
+                                } else {
+                                    ""
+                                };
+                                PickerItem {
+                                    label: value.clone(),
+                                    detail: format!("{}{mark}", m.detail),
+                                    value,
+                                }
                             })
                             .collect();
-                        let selected = items.iter().position(|i| Some(&i.value) == current.as_ref()).unwrap_or(0);
-                        app.open_picker(Picker { title: "Model".into(), items, selected, filter: String::new(), kind: PickerKind::Model });
+                        let selected = items
+                            .iter()
+                            .position(|i| Some(&i.value) == current.as_ref())
+                            .unwrap_or(0);
+                        app.open_picker(Picker {
+                            title: "Model".into(),
+                            items,
+                            selected,
+                            filter: String::new(),
+                            kind: PickerKind::Model,
+                        });
                     }
                     Bg::Provider(Ok(p)) => {
                         let _ = app.commands.send(Command::SetProvider(p));
                     }
                     Bg::Info(s) => app.note(s, NoteLevel::Info),
-                    Bg::Engine(Err(e)) | Bg::Models(Err(e)) | Bg::Provider(Err(e)) => app.note(format!("{e:#}"), NoteLevel::Error),
+                    Bg::Engine(Err(e)) | Bg::Models(Err(e)) | Bg::Provider(Err(e)) => {
+                        app.note(format!("{e:#}"), NoteLevel::Error)
+                    }
                     Bg::Error(e) => app.note(e, NoteLevel::Error),
                 }
             }
@@ -190,9 +235,19 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, handle: EngineHandl
                 let items: Vec<PickerItem> = host
                     .sessions()
                     .into_iter()
-                    .map(|s| PickerItem { label: s.title, detail: s.detail, value: s.id })
+                    .map(|s| PickerItem {
+                        label: s.title,
+                        detail: s.detail,
+                        value: s.id,
+                    })
                     .collect();
-                app.open_picker(Picker { title: "Resume".into(), items, selected: 0, filter: String::new(), kind: PickerKind::Session });
+                app.open_picker(Picker {
+                    title: "Resume".into(),
+                    items,
+                    selected: 0,
+                    filter: String::new(),
+                    kind: PickerKind::Session,
+                });
             }
             Action::PickModel => {
                 app.note("loading models…", NoteLevel::Info);

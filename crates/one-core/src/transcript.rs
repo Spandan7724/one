@@ -76,16 +76,31 @@ pub struct Opaque {
 
 impl Item {
     pub fn user(text: impl Into<String>) -> Self {
-        Item::User { id: None, text: text.into(), images: vec![] }
+        Item::User {
+            id: None,
+            text: text.into(),
+            images: vec![],
+        }
     }
     pub fn note(text: impl Into<String>) -> Self {
-        Item::Note { id: None, text: text.into() }
+        Item::Note {
+            id: None,
+            text: text.into(),
+        }
     }
     pub fn assistant(text: impl Into<String>, calls: Vec<Call>) -> Self {
-        Item::Assistant { id: None, text: text.into(), calls }
+        Item::Assistant {
+            id: None,
+            text: text.into(),
+            calls,
+        }
     }
     pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
-        Item::Tool { id: None, call_id: call_id.into(), text: text.into() }
+        Item::Tool {
+            id: None,
+            call_id: call_id.into(),
+            text: text.into(),
+        }
     }
 
     pub fn role(&self) -> &'static str {
@@ -149,10 +164,17 @@ pub fn parse(text: &str) -> Result<Vec<Item>, Vec<LineError>> {
         }
         match serde_json::from_str::<Item>(trimmed) {
             Ok(item) => items.push(item),
-            Err(e) => errors.push(LineError { line: i + 1, message: e.to_string() }),
+            Err(e) => errors.push(LineError {
+                line: i + 1,
+                message: e.to_string(),
+            }),
         }
     }
-    if errors.is_empty() { Ok(items) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(items)
+    } else {
+        Err(errors)
+    }
 }
 
 /// Serialize to JSONL (one item per line, trailing newline).
@@ -194,7 +216,11 @@ impl RepairReport {
                 self.dropped_results
             ));
         }
-        if parts.is_empty() { None } else { Some(parts.join("; ")) }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join("; "))
+        }
     }
 }
 
@@ -270,7 +296,12 @@ mod tests {
     use super::*;
 
     fn call(id: &str) -> Call {
-        Call { id: id.into(), command: "ls".into(), timeout_s: None, description: None }
+        Call {
+            id: id.into(),
+            command: "ls".into(),
+            timeout_s: None,
+            description: None,
+        }
     }
 
     #[test]
@@ -355,7 +386,11 @@ mod tests {
     fn strip_reasoning_removes_only_reasoning() {
         let mut items = vec![
             Item::user("x"),
-            Item::Reasoning { id: None, summary: "s".into(), opaque: None },
+            Item::Reasoning {
+                id: None,
+                summary: "s".into(),
+                opaque: None,
+            },
             Item::assistant("y", vec![]),
         ];
         assert_eq!(strip_reasoning(&mut items), 1);

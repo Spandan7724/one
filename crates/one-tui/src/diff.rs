@@ -24,8 +24,17 @@ pub fn render(before: &str, after: &str) -> Vec<Line<'static>> {
                     ChangeTag::Insert => ("+ ", th.diff_add()),
                     ChangeTag::Equal => ("  ", th.faint()),
                 };
-                let line_no = change.old_index().or(change.new_index()).map(|n| n + 1).unwrap_or(0);
-                let mut text: String = change.value().trim_end_matches('\n').chars().take(MAX_LINE).collect();
+                let line_no = change
+                    .old_index()
+                    .or(change.new_index())
+                    .map(|n| n + 1)
+                    .unwrap_or(0);
+                let mut text: String = change
+                    .value()
+                    .trim_end_matches('\n')
+                    .chars()
+                    .take(MAX_LINE)
+                    .collect();
                 if change.value().chars().count() > MAX_LINE {
                     text.push('…');
                 }
@@ -48,7 +57,10 @@ mod tests {
     #[test]
     fn shows_removed_and_added() {
         let lines = super::render("a\nb\nc\n", "a\nc\nd\n");
-        let text: Vec<String> = lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
         assert!(text.iter().any(|t| t.contains("- b")));
         assert!(text.iter().any(|t| t.contains("+ d")));
     }

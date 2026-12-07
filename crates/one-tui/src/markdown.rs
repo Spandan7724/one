@@ -12,7 +12,12 @@ use syntect::parsing::SyntaxSet;
 
 fn syntaxes() -> &'static (SyntaxSet, ThemeSet) {
     static S: OnceLock<(SyntaxSet, ThemeSet)> = OnceLock::new();
-    S.get_or_init(|| (SyntaxSet::load_defaults_newlines(), ThemeSet::load_defaults()))
+    S.get_or_init(|| {
+        (
+            SyntaxSet::load_defaults_newlines(),
+            ThemeSet::load_defaults(),
+        )
+    })
 }
 
 /// Highlight code; falls back to plain text for unknown languages.
@@ -22,9 +27,16 @@ pub fn highlight(code: &str, lang: &str) -> Vec<Line<'static>> {
         .find_syntax_by_token(lang)
         .or_else(|| ss.find_syntax_by_extension(lang));
     let Some(syntax) = syntax else {
-        return code.lines().map(|l| Line::from(Span::styled(l.to_string(), theme().text()))).collect();
+        return code
+            .lines()
+            .map(|l| Line::from(Span::styled(l.to_string(), theme().text())))
+            .collect();
     };
-    let Some(th) = ts.themes.get(theme().code_theme).or_else(|| ts.themes.values().next()) else {
+    let Some(th) = ts
+        .themes
+        .get(theme().code_theme)
+        .or_else(|| ts.themes.values().next())
+    else {
         return code.lines().map(|l| Line::from(l.to_string())).collect();
     };
     let mut h = HighlightLines::new(syntax, th);
@@ -69,7 +81,9 @@ struct Ctx {
 
 impl Ctx {
     fn style(&self) -> Style {
-        self.styles.iter().fold(Style::default(), |a, b| a.patch(*b))
+        self.styles
+            .iter()
+            .fold(Style::default(), |a, b| a.patch(*b))
     }
 
     fn gap(&mut self) {
@@ -95,11 +109,20 @@ impl Ctx {
             self.out.push(Line::from(p));
             self.pending_gap = false;
         }
-        let first = self.first_prefix.take().unwrap_or_else(|| self.prefix.clone());
+        let first = self
+            .first_prefix
+            .take()
+            .unwrap_or_else(|| self.prefix.clone());
         let rest = self.prefix.clone();
         let line = Line::from(std::mem::take(&mut self.cur));
-        let first_w: usize = first.iter().map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref())).sum();
-        for (i, mut row) in wrap(&line, self.width.saturating_sub(first_w), &[]).into_iter().enumerate() {
+        let first_w: usize = first
+            .iter()
+            .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+            .sum();
+        for (i, mut row) in wrap(&line, self.width.saturating_sub(first_w), &[])
+            .into_iter()
+            .enumerate()
+        {
             let mut spans = if i == 0 { first.clone() } else { rest.clone() };
             spans.append(&mut row.spans);
             self.out.push(Line::from(spans));
@@ -167,7 +190,11 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
                         let mut spans = c.prefix.clone();
                         spans.push(gutter.clone());
                         spans.append(&mut l.spans);
-                        for row in wrap(&Line::from(spans), c.width, &[gutter.clone(), gutter.clone()]) {
+                        for row in wrap(
+                            &Line::from(spans),
+                            c.width,
+                            &[gutter.clone(), gutter.clone()],
+                        ) {
                             c.out.push(row);
                         }
                     }
@@ -235,7 +262,9 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
                     c.flush();
                     c.gap();
                     let lang = match kind {
-                        CodeBlockKind::Fenced(l) => l.split_whitespace().next().unwrap_or("").to_string(),
+                        CodeBlockKind::Fenced(l) => {
+                            l.split_whitespace().next().unwrap_or("").to_string()
+                        }
                         CodeBlockKind::Indented => String::new(),
                     };
                     c.code = Some((lang, String::new()));
@@ -268,9 +297,13 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
                     c.prefix = rest;
                     c.first_prefix = Some(first);
                 }
-                Tag::Emphasis => c.styles.push(Style::default().add_modifier(Modifier::ITALIC)),
+                Tag::Emphasis => c
+                    .styles
+                    .push(Style::default().add_modifier(Modifier::ITALIC)),
                 Tag::Strong => c.styles.push(Style::default().add_modifier(Modifier::BOLD)),
-                Tag::Strikethrough => c.styles.push(Style::default().add_modifier(Modifier::CROSSED_OUT)),
+                Tag::Strikethrough => c
+                    .styles
+                    .push(Style::default().add_modifier(Modifier::CROSSED_OUT)),
                 Tag::Link { dest_url, .. } => {
                     c.link = Some(dest_url.to_string());
                     c.styles.push(th.link());
@@ -341,12 +374,16 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
             Event::Rule => {
                 c.flush();
                 c.gap();
-                c.cur.push(Span::styled("─".repeat(c.width.min(40)), th.faint()));
+                c.cur
+                    .push(Span::styled("─".repeat(c.width.min(40)), th.faint()));
                 c.flush();
                 c.gap();
             }
             Event::TaskListMarker(done) => {
-                c.cur.push(Span::styled(if done { "[x] " } else { "[ ] " }, th.accent()));
+                c.cur.push(Span::styled(
+                    if done { "[x] " } else { "[ ] " },
+                    th.accent(),
+                ));
             }
             Event::Html(t) | Event::InlineHtml(t) => c.push_text(&t),
             _ => {}
@@ -357,7 +394,8 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
         for mut l in highlight(&buf, &lang) {
             let mut spans = vec![Span::raw("  ")];
             spans.append(&mut l.spans);
-            c.out.extend(wrap(&Line::from(spans), c.width, &[Span::raw("  ")]));
+            c.out
+                .extend(wrap(&Line::from(spans), c.width, &[Span::raw("  ")]));
         }
     }
     c.flush();
@@ -369,7 +407,17 @@ mod tests {
     use super::*;
 
     fn plain(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>().trim_end().to_string()).collect()
+        lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
     }
 
     #[test]
