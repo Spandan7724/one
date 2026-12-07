@@ -1,28 +1,20 @@
 # one
 
-A terminal coding agent with the smallest possible model-facing surface:
+A agent experiment with only the bare minimum tool. Since frontier level models have improved to a point where sometimes too many restrictions could hinder the model's performance. I am experimenting with a minimalist approach sort of similar to how people work.
 
-- **one tool**: `bash`
-- **one short system prompt**: it describes the environment and prescribes nothing
-- **one file the model owns**: its own transcript, which it can edit to manage its context
+So like a human coder it has a bash tool which it can use to execute commands. Along with the ability to manage its own context which is stored as a jsonl file.
 
-There is no auto-compaction, no tool zoo and no rulebook. After every turn the model sees a meter line (context used /
+The system prompt is intentionally small (around 190 words) to give the model more agency.
+
+After every turn the model sees a meter line (context used /
 window, tokens, cached share, cost, time). It decides for itself when to trim, summarise or drop its context, using
 `sed`, `jq`, `grep` or whatever it likes on `transcript.jsonl`. The harness adopts the edited file before the next
 call. It repairs what it safely can, reverts if the API rejects the result, and tells the model what happened.
 
-> ## ⚠ No sandbox
->
-> `one` runs every command the model chooses **as you, in your working directory, with your permissions and
-> environment**. There is no sandbox, no permission prompt and no confirmation step. A model can delete files, push
-> to remotes, or spend money through any CLI you are logged into.
->
-> Run it only on machines and directories you are prepared to lose, or inside a container or VM you set up yourself.
-
 ## Install
 
 ```sh
-cargo install --path crates/one-cli      # installs the `one` binary
+
 ```
 
 Rust 1.90 or newer is required.
@@ -54,14 +46,14 @@ one export [id] [--html]     # write a session as Markdown or HTML
 
 In the TUI:
 
-| Key | |
-|---|---|
-| `enter` | send; while the model works, messages are queued and delivered before its next step |
-| `shift+enter` / `alt+enter` / `ctrl+j` | new line |
-| `esc` | interrupt the turn (kills the running command, keeps the transcript valid) |
-| `ctrl+o` / `ctrl+t` | expand tool output / show full reasoning |
-| `ctrl+e` | diff of the last context edit |
-| `pgup` `pgdn` · wheel | scroll |
+| Key                                    |                                                                                     |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `enter`                                | send; while the model works, messages are queued and delivered before its next step |
+| `shift+enter` / `alt+enter` / `ctrl+j` | new line                                                                            |
+| `esc`                                  | interrupt the turn (kills the running command, keeps the transcript valid)          |
+| `ctrl+o` / `ctrl+t`                    | expand tool output / show full reasoning                                            |
+| `ctrl+e`                               | diff of the last context edit                                                       |
+| `pgup` `pgdn` · wheel                  | scroll                                                                              |
 
 Slash commands: `/model`, `/new`, `/resume`, `/undo`, `/export [html]`, `/login`, `/cost`, `/diff`, `/help`, `/quit`.
 
@@ -96,12 +88,12 @@ Before each model call the harness checks the file. If it changed:
 
 ## Providers
 
-| Adapter | Providers |
-|---|---|
-| OpenAI Responses | OpenAI (API key), ChatGPT plan (Sign in with ChatGPT) |
-| Anthropic Messages | Anthropic (API key only; Claude subscription tokens are not supported) |
-| Gemini | Google AI Studio |
-| Chat Completions | DeepSeek, Z.ai GLM (+ coding plan), Moonshot Kimi, OpenRouter, OpenCode Zen, OpenCode Go, any compatible endpoint |
+| Adapter            | Providers                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| OpenAI Responses   | OpenAI (API key), ChatGPT plan (Sign in with ChatGPT)                                                             |
+| Anthropic Messages | Anthropic (API key only; Claude subscription tokens are not supported)                                            |
+| Gemini             | Google AI Studio                                                                                                  |
+| Chat Completions   | DeepSeek, Z.ai GLM (+ coding plan), Moonshot Kimi, OpenRouter, OpenCode Zen, OpenCode Go, any compatible endpoint |
 
 Model lists, context windows and prices come from [models.dev](https://models.dev). Any OpenAI-compatible endpoint can
 be added in `~/.config/one/config.toml`:
@@ -123,25 +115,14 @@ models = ["qwen-coder"]
 
 `~/.config/one/prompt.md` replaces the built-in system prompt (`{transcript}` and `{outputs}` are filled in).
 
-## Benchmark
-
-`scripts/bench.sh` runs the tasks in `bench/tasks/` twice: once normally and once with transcript editing turned off.
-It records pass/fail, turns, tokens and cost for each run.
-
-```sh
-scripts/bench.sh --runs 3 --provider chatgpt
-```
+````
 
 ## Development
 
 ```sh
 cargo test              # offline: mock provider, SSE fixtures, local HTTP server
 cargo clippy --all-targets
-cargo run -- --demo     # TUI with a scripted model, no provider needed
-```
+````
 
 Crates: `one-core` (loop, transcript, bash, meter, sessions), `one-providers` (adapters, registry, models.dev),
 `one-auth` (keys, ChatGPT OAuth), `one-tui` (ratatui UI; all styling in `theme.rs`), `one-cli` (the binary).
-
-The idea comes from [microsoft/FreeHand](https://github.com/microsoft/FreeHand). `one` is an independent
-implementation.
