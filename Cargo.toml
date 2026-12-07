@@ -6,6 +6,8 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/Spandan7724/one"
+homepage = "https://github.com/Spandan7724/one"
 rust-version = "1.90"
 
 [workspace.dependencies]
