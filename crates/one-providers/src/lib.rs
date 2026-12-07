@@ -391,7 +391,7 @@ pub async fn build(
         // (they differ from the API's). If it cannot be fetched, fall back to the catalog.
         let plan_list = match auth.access_token().await {
             Ok(token) => openai::list_plan_models(&spec.base_url, &token).await,
-            Err(e) => Err(e.into()),
+            Err(e) => Err(e),
         };
         let model = match model_flag {
             Some(m) => m,
