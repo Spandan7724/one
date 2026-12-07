@@ -307,15 +307,9 @@ async fn list_models(cfg: &Config, provider: Option<&str>) -> anyhow::Result<()>
         .ok_or_else(|| anyhow::anyhow!("unknown provider `{id}`"))?;
     let catalog = models::load().await;
     if spec.auth == one_providers::AuthKind::ChatGpt {
-        let token = one_auth::chatgpt::ChatGptAuth::new(store)
-            .access_token()
-            .await?;
-        for m in one_providers::openai::list_plan_models(&spec.base_url, &token).await? {
-            let ctx = m.context_window.or_else(|| {
-                catalog
-                    .find(&spec.catalog_id, &m.slug)
-                    .and_then(|e| e.context_window())
-            });
+        let auth = one_auth::chatgpt::ChatGptAuth::new(store);
+        for m in one_providers::chatgpt_models(spec, &auth, true).await? {
+            let ctx = m.context_window;
             println!(
                 "{:<32} {:<28} {}",
                 m.slug,

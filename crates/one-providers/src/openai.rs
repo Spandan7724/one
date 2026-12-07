@@ -516,7 +516,7 @@ fn is_reasoning_param_error(message: &str) -> bool {
 }
 
 /// A model listed for a ChatGPT plan account.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlanModel {
     pub slug: String,
     pub display_name: String,
@@ -529,6 +529,7 @@ pub async fn list_plan_models(base_url: &str, token: &str) -> anyhow::Result<Vec
     let v: Value = common::http_client()
         .get(format!("{}/models", base_url.trim_end_matches('/')))
         .bearer_auth(token)
+        .timeout(std::time::Duration::from_secs(60))
         .send()
         .await?
         .error_for_status()?

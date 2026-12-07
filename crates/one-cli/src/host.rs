@@ -143,18 +143,9 @@ impl Host for CliHost {
                         if auth.credentials().ok().flatten().is_none() {
                             continue;
                         }
-                        let Ok(token) = auth.access_token().await else {
-                            continue;
-                        };
-                        if let Ok(list) =
-                            one_providers::openai::list_plan_models(&spec.base_url, &token).await
-                        {
+                        if let Ok(list) = one_providers::chatgpt_models(&spec, &auth, false).await {
                             for m in list {
-                                let ctx = m.context_window.or_else(|| {
-                                    catalog
-                                        .find(&spec.catalog_id, &m.slug)
-                                        .and_then(|e| e.context_window())
-                                });
+                                let ctx = m.context_window;
                                 out.push(ModelChoice {
                                     provider: spec.id.clone(),
                                     model: m.slug,

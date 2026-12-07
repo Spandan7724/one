@@ -297,6 +297,54 @@ pub struct BuildOptions<'a> {
     pub model: Option<&'a str>,
 }
 
+fn plan_models_cache() -> std::path::PathBuf {
+    Paths::get().cache_dir.join("chatgpt-models.json")
+}
+
+fn read_plan_cache() -> Option<Vec<openai::PlanModel>> {
+    let bytes = std::fs::read(plan_models_cache()).ok()?;
+    serde_json::from_slice::<Vec<openai::PlanModel>>(&bytes)
+        .ok()
+        .filter(|l| !l.is_empty())
+}
+
+async fn fetch_plan_models(
+    base_url: &str,
+    auth: &ChatGptAuth,
+) -> anyhow::Result<Vec<openai::PlanModel>> {
+    let token = auth.access_token().await?;
+    let list = openai::list_plan_models(base_url, &token).await?;
+    if let Ok(json) = serde_json::to_vec_pretty(&list) {
+        let path = plan_models_cache();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = one_core::store::write_atomic(&path, &json);
+    }
+    Ok(list)
+}
+
+/// The ChatGPT plan's models, with the plan's context windows. The list is large and can take many
+/// seconds to download, so by default the cached copy is used at once and refreshed in the
+/// background; `fresh` fetches it now (falling back to the cache if that fails).
+pub async fn chatgpt_models(
+    spec: &ProviderSpec,
+    auth: &ChatGptAuth,
+    fresh: bool,
+) -> anyhow::Result<Vec<openai::PlanModel>> {
+    if !fresh && let Some(cached) = read_plan_cache() {
+        let base = spec.base_url.clone();
+        tokio::spawn(async move {
+            let _ = fetch_plan_models(&base, &ChatGptAuth::new(auth_store())).await;
+        });
+        return Ok(cached);
+    }
+    match fetch_plan_models(&spec.base_url, auth).await {
+        Ok(list) => Ok(list),
+        Err(e) => read_plan_cache().ok_or(e),
+    }
+}
+
 /// Where a given model is served: (api, base url).
 pub fn route(
     spec: &ProviderSpec,
@@ -387,12 +435,7 @@ pub async fn build(
 
     if spec.auth == AuthKind::ChatGpt {
         let auth = ChatGptAuth::new(store);
-        // The plan's own list is the source of truth for its models and their context windows
-        // (they differ from the API's). If it cannot be fetched, fall back to the catalog.
-        let plan_list = match auth.access_token().await {
-            Ok(token) => openai::list_plan_models(&spec.base_url, &token).await,
-            Err(e) => Err(e),
-        };
+        let plan_list = chatgpt_models(&spec, &auth, false).await;
         let model = match model_flag {
             Some(m) => m,
             None => plan_list
@@ -403,6 +446,8 @@ pub async fn build(
                 .ok_or_else(|| anyhow::anyhow!("the ChatGPT plan lists no models"))?,
         };
         let entry = catalog.find(&spec.catalog_id, &model);
+        // Only the plan knows the plan's window; models.dev lists the (larger) API window, so it is
+        // not used here. Without plan data the meter shows no window rather than a wrong one.
         let plan_window = plan_list
             .ok()
             .and_then(|l| l.into_iter().find(|m| m.slug == model))
@@ -410,7 +455,7 @@ pub async fn build(
         let info = ModelInfo {
             provider: spec.id.clone(),
             model: model.clone(),
-            context_window: plan_window.or_else(|| entry.and_then(|e| e.context_window())),
+            context_window: plan_window,
             pricing: None,
             plan: true,
         };
