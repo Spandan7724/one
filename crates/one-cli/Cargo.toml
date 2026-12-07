@@ -1,0 +1,20 @@
+[package]
+name = "one-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "one"
+path = "src/main.rs"
+
+[dependencies]
+one-core.workspace = true
+one-providers.workspace = true
+one-auth.workspace = true
+one-tui.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
