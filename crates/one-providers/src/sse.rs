@@ -78,30 +78,53 @@ impl SseParser {
     }
 }
 
+/// Debugging aid: with `ONE_SSE_DUMP=<dir>` set, every raw stream body is also written to a file there.
+/// Bodies hold model output only (no auth headers).
+fn dump_file() -> Option<std::fs::File> {
+    let dir = std::env::var_os("ONE_SSE_DUMP")?;
+    std::fs::create_dir_all(&dir).ok()?;
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let name = format!(
+        "{}-{}-{n}.sse",
+        chrono::Local::now().format("%Y%m%d-%H%M%S"),
+        std::process::id()
+    );
+    std::fs::File::create(std::path::Path::new(&dir).join(name)).ok()
+}
+
 /// Turn a byte stream into a stream of SSE events.
 pub fn events<S, B, E>(bytes: S) -> impl Stream<Item = Result<SseEvent, E>>
 where
     S: Stream<Item = Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
 {
+    let dump = dump_file();
     futures::stream::unfold(
         (
             bytes,
             SseParser::default(),
             std::collections::VecDeque::new(),
             false,
+            dump,
         ),
-        |(mut bytes, mut parser, mut pending, mut done)| async move {
+        |(mut bytes, mut parser, mut pending, mut done, mut dump)| async move {
             loop {
                 if let Some(ev) = pending.pop_front() {
-                    return Some((Ok(ev), (bytes, parser, pending, done)));
+                    return Some((Ok(ev), (bytes, parser, pending, done, dump)));
                 }
                 if done {
                     return None;
                 }
                 match bytes.next().await {
-                    Some(Ok(chunk)) => pending.extend(parser.push(chunk.as_ref())),
-                    Some(Err(e)) => return Some((Err(e), (bytes, parser, pending, true))),
+                    Some(Ok(chunk)) => {
+                        if let Some(f) = dump.as_mut() {
+                            use std::io::Write;
+                            let _ = f.write_all(chunk.as_ref());
+                        }
+                        pending.extend(parser.push(chunk.as_ref()))
+                    }
+                    Some(Err(e)) => return Some((Err(e), (bytes, parser, pending, true, dump))),
                     None => {
                         done = true;
                         pending.extend(parser.finish());

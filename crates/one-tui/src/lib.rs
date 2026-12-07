@@ -170,6 +170,7 @@ async fn event_loop(
                         });
                     }
                     Bg::Models(Ok(list)) => {
+                        app.status = None;
                         let current = app
                             .info
                             .as_ref()
@@ -207,6 +208,7 @@ async fn event_loop(
                     }
                     Bg::Info(s) => app.note(s, NoteLevel::Info),
                     Bg::Engine(Err(e)) | Bg::Models(Err(e)) | Bg::Provider(Err(e)) => {
+                        app.status = None;
                         app.note(format!("{e:#}"), NoteLevel::Error)
                     }
                     Bg::Error(e) => app.note(e, NoteLevel::Error),
@@ -254,7 +256,7 @@ async fn event_loop(
                 });
             }
             Action::PickModel => {
-                app.note("loading models…", NoteLevel::Info);
+                app.status = Some("loading models…".into());
                 let (h, tx) = (host.clone(), bg_tx.clone());
                 tokio::spawn(async move {
                     let _ = tx.send(Bg::Models(h.models().await));

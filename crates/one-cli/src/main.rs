@@ -28,6 +28,9 @@ struct Cli {
     /// Model id.
     #[arg(short, long)]
     model: Option<String>,
+    /// Reasoning effort for this run (e.g. low, medium, high), overriding config.toml.
+    #[arg(long)]
+    effort: Option<String>,
     /// Continue the most recent session in this directory.
     #[arg(short = 'c', long = "continue")]
     continue_last: bool,
@@ -83,7 +86,10 @@ async fn main() {
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
-    let cfg = Config::load()?;
+    let mut cfg = Config::load()?;
+    if let Some(e) = cli.effort.clone() {
+        cfg.effort = Some(e);
+    }
     match cli.command {
         Some(Cmd::Login { provider }) => return login(&provider).await,
         Some(Cmd::Logout { provider }) => return logout(&provider).await,

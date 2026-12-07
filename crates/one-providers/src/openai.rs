@@ -28,6 +28,8 @@ pub struct OpenAiResponses {
     pub reasoning_summary: bool,
     /// Whether to send the `reasoning` parameter (turned off if the model rejects it).
     reasoning_param: AtomicBool,
+    /// Whether to send `prompt_cache_options` (turned off if the endpoint rejects it).
+    cache_options: AtomicBool,
     client: reqwest::Client,
 }
 
@@ -40,6 +42,7 @@ impl OpenAiResponses {
         reasoning_summary: bool,
         reasoning: bool,
     ) -> Self {
+        let api_key = matches!(auth, OpenAiAuth::ApiKey(_));
         Self {
             info,
             base_url: base_url.trim_end_matches('/').to_string(),
@@ -47,15 +50,24 @@ impl OpenAiResponses {
             effort,
             reasoning_summary,
             reasoning_param: AtomicBool::new(reasoning),
+            // The ChatGPT plan endpoint rejects `prompt_cache_options` (and reports no caching at all).
+            cache_options: AtomicBool::new(api_key),
             client: common::http_client(),
         }
     }
 
     pub fn build_body(&self, req: &ModelRequest<'_>) -> Value {
+        // The system prompt goes first in `input` as a developer message rather than in `instructions`:
+        // on current models `instructions` is placed after the input and never cached, while a leading
+        // developer message is part of the cacheable prefix.
+        let mut input = vec![json!({
+            "role": "developer",
+            "content": [{"type": "input_text", "text": req.system}],
+        })];
+        input.extend(build_input(req.items));
         let mut body = json!({
             "model": self.info.model,
-            "instructions": req.system,
-            "input": build_input(req.items),
+            "input": input,
             "tools": [{
                 "type": "function",
                 "name": req.tool.name,
@@ -69,6 +81,9 @@ impl OpenAiResponses {
             "stream": true,
             "prompt_cache_key": req.session_id,
         });
+        if self.cache_options.load(Ordering::Relaxed) {
+            body["prompt_cache_options"] = json!({"mode": "implicit"});
+        }
         if self.reasoning_param.load(Ordering::Relaxed) {
             let mut r = serde_json::Map::new();
             if let Some(e) = &self.effort {
@@ -424,7 +439,7 @@ pub fn parse_usage(u: &Value) -> Usage {
     Usage {
         input_tokens: n(&u["input_tokens"]),
         cached_tokens: n(&u["input_tokens_details"]["cached_tokens"]),
-        cache_write_tokens: 0,
+        cache_write_tokens: n(&u["input_tokens_details"]["cache_write_tokens"]),
         output_tokens: n(&u["output_tokens"]),
         reasoning_tokens: n(&u["output_tokens_details"]["reasoning_tokens"]),
     }
@@ -442,6 +457,7 @@ impl Provider for OpenAiResponses {
         on_delta: &mut (dyn FnMut(Delta) + Send),
     ) -> Result<ModelResponse, ProviderError> {
         let mut retried_without_reasoning = false;
+        let mut retried_without_cache_options = false;
         let resp = loop {
             let body = self.build_body(req);
             match self.send(&body).await {
@@ -453,6 +469,15 @@ impl Provider for OpenAiResponses {
                     // The model does not take the reasoning parameter: drop it for this session.
                     self.reasoning_param.store(false, Ordering::Relaxed);
                     retried_without_reasoning = true;
+                }
+                Err(ProviderError::Rejected { message })
+                    if !retried_without_cache_options
+                        && self.cache_options.load(Ordering::Relaxed)
+                        && message.contains("prompt_cache_options") =>
+                {
+                    // Older endpoint or model: caching is still automatic without the option.
+                    self.cache_options.store(false, Ordering::Relaxed);
+                    retried_without_cache_options = true;
                 }
                 other => break other?,
             }
@@ -606,7 +631,10 @@ mod tests {
         };
         let body = provider().build_body(&req);
         assert_eq!(body["model"], "gpt-test");
-        assert_eq!(body["instructions"], "SYS");
+        assert!(body.get("instructions").is_none());
+        assert_eq!(body["input"][0]["role"], "developer");
+        assert_eq!(body["input"][0]["content"][0]["text"], "SYS");
+        assert_eq!(body["prompt_cache_options"], json!({"mode": "implicit"}));
         assert_eq!(body["store"], false);
         assert_eq!(body["stream"], true);
         assert_eq!(body["prompt_cache_key"], "sess");
@@ -617,17 +645,17 @@ mod tests {
         );
         assert_eq!(body["tools"][0]["name"], "bash");
         assert_eq!(body["tools"][0]["type"], "function");
-        let input = body["input"].as_array().unwrap();
+        let input = &body["input"].as_array().unwrap()[1..];
         assert_eq!(
             input,
-            &vec![
+            &[
                 json!({"role":"user","content":"hi"}),
                 json!({"type":"reasoning","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":"ENC"}),
                 json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"looking"}]}),
                 json!({"type":"function_call","call_id":"c1","name":"bash","arguments":"{\"command\":\"ls\",\"timeout_s\":5}"}),
                 json!({"type":"function_call_output","call_id":"c1","output":"a\n[exit 0, 0.1s]"}),
                 json!({"role":"developer","content":"[one] turn 1"}),
-            ]
+            ][..]
         );
     }
 
@@ -730,6 +758,54 @@ mod tests {
                 .iter()
                 .any(|d| matches!(d, Delta::CallStarted { id } if id == "call_abc"))
         );
+    }
+
+    /// Recorded from the ChatGPT plan endpoint (sanitized: echoed instructions, tools and moderation metadata removed).
+    #[test]
+    fn live_plan_stream_with_call() {
+        let (resp, deltas) = run_fixture(include_str!("../fixtures/live_chatgpt_call.sse"));
+        let resp = resp.unwrap();
+        let call = resp
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Assistant { calls, .. } => calls.first().cloned(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(call.id.starts_with("call_"));
+        assert!(call.command.starts_with("printf 'First 3 lines"));
+        assert_eq!(
+            call.description.as_deref(),
+            Some("Show the first and last three lines")
+        );
+        assert_eq!(resp.usage.input_tokens, 542);
+        assert_eq!(resp.usage.output_tokens, 60);
+        assert!(deltas.iter().any(|d| matches!(d, Delta::CallArgs { .. })));
+    }
+
+    #[test]
+    fn live_plan_stream_with_text() {
+        let (resp, deltas) = run_fixture(include_str!("../fixtures/live_chatgpt_text.sse"));
+        let resp = resp.unwrap();
+        let text = resp
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Assistant { text, calls, .. } if calls.is_empty() => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(text.contains("1,084 lines contain the digit"));
+        let streamed: String = deltas
+            .iter()
+            .filter_map(|d| match d {
+                Delta::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed, text);
+        assert_eq!(resp.usage.input_tokens, 1211);
     }
 
     #[test]

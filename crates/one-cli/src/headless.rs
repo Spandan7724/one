@@ -51,6 +51,7 @@ pub async fn run(mut handle: EngineHandle, task: String) -> bool {
     let mut failed = false;
     let mut streaming_reasoning = false;
     let mut streaming_text = false;
+    let mut printed_turn = 0;
     while let Some(ev) = handle.events.recv().await {
         match ev {
             Event::Ready {
@@ -146,7 +147,9 @@ pub async fn run(mut handle: EngineHandle, task: String) -> bool {
                 }
             }
             Event::Meter(m) => {
-                if m.meter.turns > 0 {
+                // One line per turn; mid-turn updates (e.g. after an adopted edit) are for the TUI.
+                if m.meter.turns > 0 && m.meter.turns != printed_turn {
+                    printed_turn = m.meter.turns;
                     let _ = writeln!(err, "{}", st.dim(&m.line));
                 }
             }

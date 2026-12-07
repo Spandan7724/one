@@ -131,7 +131,8 @@ async fn openai_responses_over_http() {
     assert_eq!(c.request_line, "POST /responses HTTP/1.1");
     assert_eq!(c.header("authorization"), Some("Bearer sk-1"));
     assert_eq!(c.body["prompt_cache_key"], "sess-1");
-    assert_eq!(c.body["input"][0]["content"], "list the files");
+    assert_eq!(c.body["input"][0]["role"], "developer");
+    assert_eq!(c.body["input"][1]["content"], "list the files");
 }
 
 #[tokio::test]

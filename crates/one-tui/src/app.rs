@@ -478,10 +478,7 @@ impl App {
                 self.note(e, NoteLevel::Error);
             }
             Event::ModelChanged(info) => {
-                self.note(
-                    format!("model: {}/{}", info.provider, info.model),
-                    NoteLevel::Info,
-                );
+                // The engine's "[one] model switched …" note already says this; just update the footer.
                 self.info = Some(info);
             }
             Event::Idle { .. } => {
